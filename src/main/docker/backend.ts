@@ -33,6 +33,15 @@ export interface DockerBackend {
    * wedged.
    */
   kill(id: ContainerId): Promise<void>;
+  /**
+   * Delete a container that is not running, along with its anonymous volumes.
+   *
+   * Never forced: a running container is refused by the engine, and that
+   * refusal is the point. Named volumes are kept, they are how a rebuilt dev
+   * container gets its extensions and caches back, and they belong to the
+   * project rather than to this container.
+   */
+  remove(id: ContainerId): Promise<void>;
 
   /**
    * Which engine to use when several answer.

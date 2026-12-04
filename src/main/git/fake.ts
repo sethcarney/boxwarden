@@ -36,7 +36,11 @@ const FIXTURE_BRANCHES: Readonly<Record<string, GitStatus>> = {
  */
 const switched = new Map<string, string>();
 
+/** The fixture whose repository has been deleted out from under its container. */
+const FIXTURE_MISSING = '/home/dev/code/old-prototype';
+
 export function fakeGitStatus(folder: string): Promise<GitStatus> {
+  if (folder === FIXTURE_MISSING) return Promise.resolve({ kind: 'missing' });
   const moved = switched.get(folder);
   if (moved !== undefined) return Promise.resolve({ kind: 'branch', branch: moved });
   return Promise.resolve(FIXTURE_BRANCHES[folder] ?? { kind: 'none' });

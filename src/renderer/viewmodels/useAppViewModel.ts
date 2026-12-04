@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { Advice } from '../../models/index.js';
 import { getApi } from '../api.js';
 import type { AdvisoriesViewModel } from './useAdvisories.js';
@@ -51,6 +51,16 @@ export interface AppViewModel {
   /** The setup advice, what the user has hidden of it, and which screen is showing. */
   readonly advisories: AdvisoriesViewModel;
   readonly update: UpdateViewModel;
+  /**
+   * The Refresh button: every reading at once, not just the container list.
+   *
+   * It used to be `discovery.refresh` alone, which re-asked Docker and left
+   * the host-side readings on their own timers, so a repository deleted a
+   * moment ago stayed on screen, looking current, for up to thirty seconds
+   * (its container) or until the next launch (its unbuilt-project row). A
+   * button labelled Refresh that refreshes a third of the screen is the bug.
+   */
+  readonly refreshAll: () => void;
 }
 
 /**
@@ -96,7 +106,19 @@ export function useAppViewModel(): AppViewModel {
   // on the same tick every other relative time in the app does.
   const update = useUpdate(api, now);
 
+  const { refresh: refreshContainers } = discovery;
+  const { refresh: refreshGit } = git;
+  const { refresh: refreshActivity } = activity;
+  const { rescan } = projects;
+  const refreshAll = useCallback(() => {
+    refreshContainers();
+    refreshGit();
+    refreshActivity();
+    rescan();
+  }, [refreshContainers, refreshGit, refreshActivity, rescan]);
+
   return {
+    refreshAll,
     bridgeAvailable: api !== undefined,
     now,
     notices,

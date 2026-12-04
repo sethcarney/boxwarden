@@ -140,7 +140,7 @@ export interface EditorOption {
    * WHICH binary was found, and by which strategy. Absent when nothing was.
    *
    * Diagnostics, not decoration, and the reason it exists is a real bug report:
-   * "Open in Cursor" launched something that opened an empty window, and there
+   * an "Open in …" button launched something that opened an empty window, and there
    * was no way from inside the app to find out whether boxwarden had resolved
    * the editor's CLI or its GUI executable — which are different programs with
    * different argument handling on Windows. `EndpointAttempts` answers exactly
@@ -204,6 +204,8 @@ export const IPC = {
   start: 'boxwarden:start',
   stop: 'boxwarden:stop',
   kill: 'boxwarden:kill',
+  remove: 'boxwarden:remove',
+  closeEditorWindow: 'boxwarden:close-editor-window',
   listEditors: 'boxwarden:list-editors',
   openInEditor: 'boxwarden:open-in-editor',
   selectEngine: 'boxwarden:select-engine',
@@ -254,6 +256,28 @@ export interface BoxwardenApi {
    * outcome message.
    */
   rebuild(id: ContainerId): Promise<ActionResult>;
+  /**
+   * Delete a container that is not running.
+   *
+   * A verb of its own because nothing else can do it, and deliberately the
+   * narrowest version of it: an id, no `force`, no option to take named
+   * volumes along. A running container is refused in the main process before
+   * the engine is asked. It exists for the container whose repository has been
+   * deleted, Docker keeps listing those for ever, and without this the only
+   * way to clear one was a terminal.
+   */
+  remove(id: ContainerId): Promise<ActionResult>;
+  /**
+   * Ask the host's window system to close the editor window on this container.
+   *
+   * Takes an id and nothing else, like every other verb: the title that is
+   * searched for is derived in the main process from its own copy of the
+   * container, never from a string the renderer supplied. It closes at most
+   * one window and only on an unambiguous match, see `models/editor-window.ts`
+   * for what "match" means and what it costs. It sends a close REQUEST, so the
+   * editor still prompts for unsaved files; it never kills a process.
+   */
+  closeEditorWindow(id: ContainerId): Promise<ActionResult>;
   listEditors(): Promise<readonly EditorOption[]>;
   /**
    * Open a container's workspace folder in an editor.

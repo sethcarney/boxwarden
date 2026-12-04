@@ -15,6 +15,7 @@ import { FakeDockerBackend } from './docker/fake.js';
 import { shutdownWslServices } from './docker/wsl.js';
 import { readBranches, readWorkingTree, switchBranch } from './git/branches.js';
 import { fakeBranches, fakeGitStatus, fakeSwitchBranch, fakeWorkingTree } from './git/fake.js';
+import { editorWindowsFor, fakeEditorWindows } from './editor/window.js';
 import { readGitStatus } from './git/status.js';
 import { UpdateChecker } from './update/check.js';
 import { fakeUpdatesFromEnv } from './update/fake.js';
@@ -411,6 +412,12 @@ void app.whenReady().then(async () => {
             switchBranch,
           }),
     },
+    // Same switch as the git fixtures, for the same reason: a fixture run must
+    // not close a real window on the developer's desktop.
+    editorWindows:
+      process.env['BOXWARDEN_FAKE_DOCKER'] === '1'
+        ? fakeEditorWindows()
+        : editorWindowsFor(process.platform),
     projects: {
       platform: process.platform,
       roots: () => resolveProjectRoots(preferences.projectRoots, PLATFORM_DEFAULT_ROOTS),

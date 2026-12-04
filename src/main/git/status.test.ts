@@ -121,8 +121,13 @@ describe('readGitStatus', () => {
     await expect(readGitStatus(join(root, 'code/notes'))).resolves.toEqual({ kind: 'none' });
   });
 
-  it('answers none rather than throwing for a folder that does not exist', async () => {
-    await expect(readGitStatus(join(root, 'code/gone'))).resolves.toEqual({ kind: 'none' });
+  /**
+   * The answer a deleted project gives. It used to be `none`, the same as a
+   * folder that is simply not a checkout, which is how a container whose
+   * workspace had been deleted went on looking like any other card.
+   */
+  it('answers missing for a folder that does not exist', async () => {
+    await expect(readGitStatus(join(root, 'code/gone'))).resolves.toEqual({ kind: 'missing' });
   });
 
   it('reports a .git it cannot make sense of instead of claiming a branch', async () => {

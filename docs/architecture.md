@@ -263,8 +263,8 @@ feature rests on.
   they are why the user is looking at the window, `info` starts folded
   (`renderer/advisories.ts`, `startsExpanded`).
 - **Hiding** takes the card off the main screen and persists, keyed on
-  `Advice.id`. The advisory is still computed, still counted in the header, and
-  still listed in full on the **setup page** — reachable from the header
+  `Advice.id`. The advisory is still computed, still counted in the sidebar, and
+  still listed in full on the **setup page**, reachable from the sidebar
   whether or not anything is wrong.
 
 Three things follow, and each is pinned by a test:
@@ -276,7 +276,7 @@ Three things follow, and each is pinned by a test:
   advisory comes and goes — a distro is started, an engine restarted — and
   pruning on load would un-hide it the first time the machine was briefly
   healthy.
-- **The header counts active advisories and the tooltip accounts for the hidden
+- **The sidebar counts active advisories and the tooltip accounts for the hidden
   ones.** A count of zero on a tab hiding four warnings is the one lie this
   feature could tell.
 
@@ -390,9 +390,19 @@ to it, so "Stop all" will miss it. See the roadmap.
 
 ## Layout and theme
 
+The window is a sidebar and a page. The sidebar (`views/AppSidebar.tsx`) holds
+the four screens (Containers, Not built yet, Setup, Preferences), the engine
+picker, and the facts that are true right now: the engine, the last scan, the
+update line. Theme, layout, button style, editor and terminal are on the
+Preferences screen. Card buttons show words or icons (`view.buttons`); the
+words stay in the DOM either way, so a button's accessible name never changes.
+The rare and the destructive actions (Rebuild, Close VS Code window, Force
+stop, Remove) are in each card's menu, a native `popover`, so the View holds
+no open/closed state.
+
 The list is drawn in one of three layouts — `grid` (columns, the default),
 `list` (one full-width card each) and `rows` (one line each) — under a `dark`,
-`light` or system-following theme. `renderer/view.ts` holds the types, the
+`light` or system-following theme (the default). `renderer/view.ts` holds the types, the
 parsing and `resolveTheme`; the choice is an attribute on two elements
 (`data-layout` on the list, `data-theme` on `<html>`) and everything else is
 CSS.
@@ -660,7 +670,7 @@ the verb is `containerActivity` and not two verbs. It is one reading of one
 process table, and asking twice would double the poll's Docker traffic to learn
 nothing extra.
 
-- **It detects the SERVER, not the window.** VS Code, Cursor and Windsurf each
+- **It detects the SERVER, not the window.** VS Code and its forks each
   run one under `~/.<flavour>-server/bin/<commit>/`. The server outlives the
   window it served by a few minutes, so the signal is a superset of "a window is
   open" — the right way round, because warning about a window that just closed
@@ -686,12 +696,33 @@ nothing extra.
   forks inherit the behaviour. Since the button only appeared when an editor was
   attached, it was only ever shown in the case that gets refused. The mode
   argument on `openInEditor` went with it.
-- **boxwarden cannot close the window, and does not try.** The `code` CLI can
-  open windows and install extensions; it cannot enumerate or close them, and
-  killing the host process would take unsaved buffers with it. So Stop is
-  annotated rather than gated, exactly as it is for a Claude session —
-  `stopWarning` folds both and words them differently on purpose: an agent is
-  **ended** by stopping a container, a window is **stranded** by it.
+- **Stop does not close the window.** Stop is annotated rather than gated,
+  exactly as it is for a Claude session. `stopWarning` folds both and words them
+  differently on purpose: an agent is **ended** by stopping a container, a
+  window is **stranded** by it.
+
+### Closing a stranded window
+
+The `code` CLI cannot enumerate or close windows, and killing the process
+behind one produces a crash dialog and loses unsaved buffers. So **Close VS
+Code window** does what a person would: it lists the desktop's windows, finds
+the one titled `<workspace basename> [Dev Container…`, and asks the OS to close
+it (`WM_CLOSE` on Windows, the close button through System Events on macOS,
+`wmctrl -i -c` on Linux). VS Code still prompts about unsaved files.
+
+`planWindowClose` in `src/models/editor-window.ts` closes only on exactly one
+match; none and several are both refusals with a reason. The verb takes a
+container id, and both the title needle and the window id come from the main
+process, passed to a constant helper script as environment variables. None of
+the three OS paths has been run on a real desktop yet.
+
+### A folder that is gone
+
+`GitStatus` has a `missing` arm for a workspace folder that answers `ENOENT`,
+read on the same 30s poll as the branch. The card shows **Folder not found**
+and offers **Remove container** in place of Open, behind a confirmation;
+`remove` refuses a running container in the main process. Refresh now re-reads
+discovery, the folder poll, container activity and the project scan together.
 
 ### Why it is its own verb, on its own clock
 

@@ -194,6 +194,25 @@ function fixtures(now: number): InspectResponse[] {
       },
       NetworkSettings: { Ports: { '5432/tcp': [{ HostIp: '127.0.0.1', HostPort: '15432' }] } },
     },
+    {
+      // The repository was deleted and the container was not: Docker keeps
+      // listing it, and only the host-folder read can say why it is dead
+      // weight. `src/main/git/fake.ts` reports this folder as missing.
+      Id: 'a1b2c3d4e5f60000000000000000000000000000000000000000000000000008',
+      Name: '/vsc-old-prototype-77aa01-uid',
+      Created: new Date(now - 40 * 24 * HOUR).toISOString(),
+      State: {
+        Status: 'exited',
+        ExitCode: 0,
+        StartedAt: new Date(now - 22 * 24 * HOUR).toISOString(),
+        FinishedAt: new Date(now - 21 * 24 * HOUR).toISOString(),
+      },
+      Config: {
+        Image: 'vsc-old-prototype-77aa01',
+        WorkingDir: '/workspaces/old-prototype',
+        Labels: { 'devcontainer.local_folder': '/home/dev/code/old-prototype' },
+      },
+    },
   ];
 }
 
@@ -530,6 +549,22 @@ export class FakeDockerBackend implements DockerBackend {
       ExitCode: 137,
       FinishedAt: new Date().toISOString(),
     });
+  }
+
+  /** Refuses a live container the way the engine does, so the UI's guard is exercised. */
+  remove(id: ContainerId): Promise<void> {
+    const existing = this.#containers.find((container) => container.Id === id);
+    if (existing === undefined) return Promise.reject(new Error(`No such container: ${id}`));
+    const state = existing.State?.Status;
+    if (state === 'running' || state === 'paused') {
+      return Promise.reject(
+        new Error(
+          'cannot remove container: container is running: stop the container before removing',
+        ),
+      );
+    }
+    this.#containers = this.#containers.filter((container) => container.Id !== id);
+    return Promise.resolve();
   }
 
   containerActivity(

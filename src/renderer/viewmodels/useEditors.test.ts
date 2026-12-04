@@ -6,22 +6,22 @@ import { useEditors } from './useEditors.js';
 
 describe('useEditors', () => {
   /**
-   * On a machine with only Cursor, defaulting to VS Code means every card opens
+   * On a machine with only Insiders, defaulting to VS Code means every card opens
    * with its primary action disabled.
    */
   it('defaults to the first editor actually installed', async () => {
     const api = fakeApi({
       editors: [
         { id: 'vscode', displayName: 'VS Code', available: false },
-        { id: 'cursor', displayName: 'Cursor', available: true },
+        { id: 'vscode-insiders', displayName: 'VS Code Insiders', available: true },
       ],
     });
     const { result } = renderHook(() => useEditors(api));
 
     await waitFor(() => {
-      expect(result.current.editorId).toBe('cursor');
+      expect(result.current.editorId).toBe('vscode-insiders');
     });
-    expect(result.current.editorName).toBe('Cursor');
+    expect(result.current.editorName).toBe('VS Code Insiders');
     expect(result.current.editorAvailable).toBe(true);
   });
 
@@ -48,7 +48,7 @@ describe('useEditors', () => {
     const api = fakeApi({
       editors: [
         { id: 'vscode', displayName: 'VS Code', available: true },
-        { id: 'windsurf', displayName: 'Windsurf', available: true },
+        { id: 'vscode-insiders', displayName: 'VS Code Insiders', available: true },
       ],
     });
     const { result } = renderHook(() => useEditors(api));
@@ -57,8 +57,8 @@ describe('useEditors', () => {
     });
 
     act(() => {
-      result.current.chooseEditor('windsurf');
+      result.current.chooseEditor('vscode-insiders');
     });
-    expect(result.current.editorName).toBe('Windsurf');
+    expect(result.current.editorName).toBe('VS Code Insiders');
   });
 });

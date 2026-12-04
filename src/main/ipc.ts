@@ -18,11 +18,13 @@ import type {
 } from '../models/index.js';
 import {
   adviseEnvironment,
+  closeWindowRefusal,
   containerSettingsKey,
   containersMissingAgentSocket,
   enginesFrom,
   hostPlatform,
   parseEngineSelection,
+  planWindowClose,
   readableHostFolder,
 } from '../models/index.js';
 import { IPC } from '../shared/ipc.js';
@@ -42,7 +44,8 @@ import type { DockerBackend } from './docker/backend.js';
 import { EDITOR_TARGETS, editorTarget } from './editor/targets.js';
 import { resolveEditor } from './editor/resolve.js';
 import { launchEditor } from './editor/launch.js';
-import { cursorDevContainerUri, devContainerUri, folderUri } from './editor/uri.js';
+import type { EditorWindowsContext } from './editor/window.js';
+import { devContainerUri, folderUri } from './editor/uri.js';
 import { scanForProjects } from './projects/scan.js';
 import { devcontainerUpInvocation, parseUpOutcome } from './devcontainer/command.js';
 import { probeDevcontainerCli } from './devcontainer/resolve.js';
@@ -91,6 +94,9 @@ export interface IpcContext {
 
   /** How a workspace folder's checkout is read. A seam so the fixtures can fake it. */
   readonly git: GitContext;
+
+  /** How the host's editor windows are listed and closed. A seam so the fixtures can fake it. */
+  readonly editorWindows: EditorWindowsContext;
 
   /**
    * The daily release check.
@@ -349,6 +355,62 @@ export function registerIpcHandlers(context: IpcContext): void {
     (message) => ({ ok: false, message }),
   );
 
+  handle<ActionResult>(
+    IPC.remove,
+    async (rawId) => {
+      const container = known.get(rawId as ContainerId);
+      if (container === undefined) {
+        return {
+          ok: false,
+          message: 'That container is no longer in the last scan. Refresh and try again.',
+        };
+      }
+      // Refused here rather than left to the engine's own error: this is the
+      // one destructive verb, and "stop it first" is a clearer sentence than
+      // whatever the daemon words it as. There is no force flag to reach for.
+      if (container.runtime.state === 'running' || container.runtime.state === 'paused') {
+        return {
+          ok: false,
+          message: `${container.name} is still running. Stop it first, then remove it.`,
+        };
+      }
+      await context.backend.remove(container.id);
+      known.delete(container.id);
+      return { ok: true };
+    },
+    (message) => ({ ok: false, message }),
+  );
+
+  handle<ActionResult>(
+    IPC.closeEditorWindow,
+    async (rawId) => {
+      const container = known.get(rawId as ContainerId);
+      if (container === undefined) {
+        return {
+          ok: false,
+          message: 'That container is no longer in the last scan. Refresh and try again.',
+        };
+      }
+      if (container.workspaceFolder === undefined) {
+        return {
+          ok: false,
+          message:
+            'This container does not say which folder it opens, so there is no window title to look for.',
+        };
+      }
+
+      const listed = await context.editorWindows.list();
+      if (!listed.ok) return { ok: false, message: listed.message };
+
+      const plan = planWindowClose(listed.windows, container.workspaceFolder);
+      if (plan.kind !== 'close') {
+        return { ok: false, message: closeWindowRefusal(plan, container.name) };
+      }
+      return await context.editorWindows.close(plan.window);
+    },
+    (message) => ({ ok: false, message }),
+  );
+
   handle<readonly EditorOption[]>(
     IPC.listEditors,
     async () => {
@@ -359,7 +421,7 @@ export function registerIpcHandlers(context: IpcContext): void {
         available: entry.ok,
         // The resolver already knows both of these and used to drop them on the
         // floor here. Carrying them is what lets the setup page say WHICH
-        // `cursor` it found — see the note on EditorOption.
+        // `code` it found, see the note on EditorOption.
         ...(entry.ok ? { binaryPath: entry.binaryPath, via: entry.via } : {}),
       }));
     },
@@ -387,11 +449,6 @@ export function registerIpcHandlers(context: IpcContext): void {
         };
       }
 
-      // The EDITOR is resolved before the URI, and that ordering is the fix for
-      // a real bug: the two VS Code-family forks do not agree on how the
-      // `dev-container` authority is spelled, so a URI built before the target
-      // was known was VS Code's spelling handed to everyone. See
-      // `EditorTarget.devContainerSpec`.
       const target = editorTarget(String(rawEditorId));
       if (target === undefined) {
         return {
@@ -401,37 +458,8 @@ export function registerIpcHandlers(context: IpcContext): void {
         };
       }
 
-      let uri: string | undefined;
-      if (target.devContainerSpec === 'config-json') {
-        // Cursor resolves the container from its CONFIG, so it needs the
-        // devcontainer.json path as well as the workspace. Both labels are
-        // written side by side by the same extension, but a container built
-        // some other way may carry only the first.
-        const devcontainerPath = container.labels.configFileRaw;
-        if (devcontainerPath === undefined || devcontainerPath.trim() === '') {
-          return {
-            ok: false,
-            code: 'unresolved-host-path',
-            message: `${target.displayName} needs the path of this container's devcontainer.json, and it carries no devcontainer.config_file label. VS Code does not need it, so opening in VS Code still works.`,
-          };
-        }
-
-        uri = cursorDevContainerUri(
-          {
-            workspacePath: container.labels.localFolderRaw,
-            devcontainerPath,
-            // A workspace inside a distro needs the nested `@wsl+<distro>`
-            // authority — the paths in the spec are Linux paths.
-            ...(container.localFolder.kind === 'wsl'
-              ? { distro: container.localFolder.distro }
-              : {}),
-          },
-          container.workspaceFolder,
-        );
-      } else {
-        // The RAW label, not the parsed path — see src/main/editor/uri.ts.
-        uri = devContainerUri(container.labels.localFolderRaw, container.workspaceFolder);
-      }
+      // The RAW label, not the parsed path, see src/main/editor/uri.ts.
+      const uri = devContainerUri(container.labels.localFolderRaw, container.workspaceFolder);
 
       if (uri === undefined) {
         return {
