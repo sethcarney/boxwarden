@@ -17,7 +17,15 @@ const STOPPED = devContainer({
 
 const SESSION: ClaudeStatus = {
   kind: 'running',
-  sessions: [{ pid: 412, command: 'claude', activity: { kind: 'idle' }, elapsed: '1h12m33.0s' }],
+  sessions: [
+    {
+      agent: 'claude',
+      pid: 412,
+      command: 'claude',
+      activity: { kind: 'idle' },
+      elapsed: '1h12m33.0s',
+    },
+  ],
 };
 
 describe('useClaudeStatus', () => {

@@ -18,7 +18,7 @@ import {
   branchChip,
   branchMenu as branchMenuView,
   cardTitle,
-  claudeBadge,
+  agentBadges,
   closeWindowAction,
   editorAction,
   editorBadge,
@@ -37,7 +37,7 @@ import type { LifecycleVerb } from '../viewmodels/useDiscovery.js';
 import type { ButtonStyle } from '../view.js';
 import { ActionLabel } from './ActionLabel.js';
 import { BranchMenu } from './BranchMenu.js';
-import { ClaudeGlyph } from './ClaudeGlyph.js';
+import { AgentGlyph } from './AgentGlyph.js';
 import { EditorGlyph } from './EditorGlyph.js';
 import { StartupCommandField } from './StartupCommandField.js';
 import { StatusDot } from './StatusDot.js';
@@ -165,7 +165,7 @@ export function ContainerCard({
   const blocked = openBlockedReason(container, editorAvailable, editorName);
   const terminalBlocked = terminalBlockedReason(container, terminalAvailable, terminalName);
   const agent = sshAgentBadge(container.sshAgent);
-  const badge = claudeBadge(claude);
+  const badges = agentBadges(claude);
   const attached = editorBadge(editor);
   const branch = branchChip(git);
   const warning = stopWarning([claude], [editor]);
@@ -183,7 +183,7 @@ export function ContainerCard({
     agent !== undefined ||
     missing !== undefined ||
     attached !== undefined ||
-    badge !== undefined;
+    badges.length > 0;
   // Derived, not state: the popovers below are the browser's own, opened and
   // light-dismissed by `popovertarget` with no hook behind them. A View holds
   // no state, and a menu that needs none is the one that cannot get out of
@@ -308,28 +308,27 @@ export function ContainerCard({
                   : attached.label}
             </span>
           )}
-          {badge !== undefined && (
+          {badges.map((badge) => (
             <span
-              className={`badge badge-claude badge-claude-${badge.tone}`}
+              key={badge.agent ?? 'unknown'}
+              className={`badge badge-claude badge-claude-${badge.tone} agent-${badge.agent ?? 'unknown'}`}
               title={badge.title}
               aria-label={badge.label}
             >
               {/* The mark in BOTH layouts, unlike the editor badge beside it,
-                which only draws one when it has no room for a name. There is
-                only ever one product here, so the shape is not being asked
-                to distinguish between several, it is the fastest way to
-                recognise the badge, which is worth its width even where
-                there is room for text.
+                which only draws one when it has no room for a name. It is the
+                fastest way to recognise the badge, which is worth its width
+                even where there is room for text.
 
                 The WORD stays wherever it fits, though, and the redundancy
                 is deliberate: this badge guards a destructive click, and a
-                bare orange asterisk means nothing to somebody who has not
-                seen it before. Only the rows layout, which has no room for
-                it, falls back to the mark plus a count. */}
-              <ClaudeGlyph />
+                bare mark means nothing to somebody who has not seen it
+                before. Only the rows layout, which has no room for it, falls
+                back to the mark plus a count. */}
+              <AgentGlyph agent={badge.agent} />
               {dense ? badge.denseLabel : badge.label}
             </span>
-          )}
+          ))}
         </div>
       )}
 

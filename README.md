@@ -31,7 +31,8 @@ your machine, reattaches your editor to them, and opens a shell inside them.
   container whose PID 1 shrugs at SIGTERM.
 - Shows the **branch each workspace is on**, read from the checkout on your own
   disk — so a row of cards from the same repository is not four identical names.
-- Flags containers with a **Claude Code session running inside**, and says so on
+- Flags containers with a **coding agent running inside** (Claude Code, GitHub
+  Copilot CLI, Codex, Gemini CLI), and says so on
   the Stop button — so stopping one out from under an agent mid-task is a
   deliberate act rather than an accident.
 - Opens them in VS Code or VS Code Insiders, with a copyable URI fallback when

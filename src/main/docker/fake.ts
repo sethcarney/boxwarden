@@ -303,6 +303,18 @@ const FAKE_PROCESS_TABLES: Readonly<Record<string, { Titles: string[]; Processes
         '00:00:04',
         'node /usr/local/share/npm-global/lib/node_modules/@anthropic-ai/claude-code/cli.js',
       ],
+      // A second agent beside it, so the card shows two marks rather than one
+      // badge trying to speak for both.
+      [
+        'node',
+        '455',
+        '1',
+        '0',
+        '10:44',
+        'pts/1',
+        '00:00:01',
+        'node /usr/local/share/npm-global/lib/node_modules/@github/copilot/index.js',
+      ],
       // A VS Code window attached to this one: the server, plus the extension
       // host that always sits under it. Two processes, ONE editor — which is
       // the case `parseAttachedEditors` has to fold rather than count.

@@ -15,6 +15,7 @@
  */
 
 import type {
+  AgentId,
   BranchListing,
   ClaudeSession,
   ClaudeStatus,
@@ -33,6 +34,8 @@ import type {
   UpdateStatus,
 } from '../models/index.js';
 import {
+  AGENT_IDS,
+  agentName,
   attachedEditorsIn,
   branchSwitchBlockedReason,
   editorDisplayName,
@@ -627,50 +630,87 @@ export interface ClaudeBadge {
   readonly tone: 'running' | 'working' | 'unknown';
 }
 
-export function claudeBadge(status: ClaudeStatus | undefined): ClaudeBadge | undefined {
-  if (status === undefined) return undefined;
+/** One badge per agent, so each carries its own mark, count and tone. */
+export interface AgentBadge extends ClaudeBadge {
+  /** Whose badge this is. Undefined on the "could not tell" badge, which is nobody's. */
+  readonly agent: AgentId | undefined;
+}
+
+/** The word on the badge. The full product name is in the tooltip. */
+const AGENT_LABEL: Readonly<Record<AgentId, string>> = {
+  claude: 'Claude',
+  copilot: 'Copilot',
+  codex: 'Codex',
+  gemini: 'Gemini',
+};
+
+/**
+ * Agents `AgentGlyph` has no mark for. In the rows layout a badge is a mark
+ * and a count, so one with no mark has to keep its word or it would be a bare
+ * number that says nothing about what is running.
+ */
+const UNMARKED_AGENTS: readonly AgentId[] = ['codex'];
+
+/**
+ * The agent badges for a container: none, one per agent with a session, or a
+ * single "could not tell".
+ *
+ * A badge per agent rather than one combined badge, because the two questions
+ * a card answers are "is anything in here" and "what". A container running
+ * Claude Code and Copilot CLI side by side reads as two marks, and each
+ * tooltip lists only its own sessions.
+ */
+export function agentBadges(status: ClaudeStatus | undefined): readonly AgentBadge[] {
+  if (status === undefined) return [];
 
   switch (status.kind) {
     case 'not-applicable':
     case 'none':
-      return undefined;
+      return [];
 
     case 'unknown':
-      return {
-        label: 'Claude ?',
-        denseLabel: '?',
-        title: `Could not tell whether Claude Code is running in this container: ${status.reason}`,
-        tone: 'unknown',
-      };
+      return [
+        {
+          agent: undefined,
+          label: 'Agent ?',
+          denseLabel: '?',
+          title: `Could not tell whether a coding agent is running in this container: ${status.reason}`,
+          tone: 'unknown',
+        },
+      ];
 
-    case 'running': {
-      const count = status.sessions.length;
-      const working = isWorking(status);
-      return {
-        // The word only appears when it is TRUE. An idle session reads exactly
-        // as it did before this signal existed, so "working" stays a thing the
-        // eye catches rather than a label every card carries.
-        label: working
-          ? count === 1
-            ? 'Claude · working'
-            : `Claude ×${String(count)} · working`
-          : count === 1
-            ? 'Claude'
-            : `Claude ×${String(count)}`,
-        // Rows layout has room for a mark and a count and nothing else, so the
-        // state rides the TONE there instead of the text.
-        denseLabel: count === 1 ? '' : `×${String(count)}`,
-        title: [
-          count === 1
-            ? 'A Claude Code session is running in this container.'
-            : `${String(count)} Claude Code sessions are running in this container.`,
-          ...status.sessions.map(describeSession),
-          count === 1 ? 'Stopping the container ends it.' : 'Stopping the container ends them.',
-        ].join('\n'),
-        tone: working ? 'working' : 'running',
-      };
-    }
+    case 'running':
+      return AGENT_IDS.flatMap((agent) => {
+        const sessions = status.sessions.filter((session) => session.agent === agent);
+        return sessions.length === 0 ? [] : [agentBadge(agent, sessions)];
+      });
   }
+}
+
+function agentBadge(agent: AgentId, sessions: readonly ClaudeSession[]): AgentBadge {
+  const count = sessions.length;
+  const working = sessions.some((session) => session.activity.kind === 'working');
+  const word = AGENT_LABEL[agent];
+  const counted = count === 1 ? word : `${word} ×${String(count)}`;
+  const name = agentName(agent);
+  return {
+    agent,
+    // The word only appears when it is TRUE. An idle session reads exactly
+    // as it did before this signal existed, so "working" stays a thing the
+    // eye catches rather than a label every card carries.
+    label: working ? `${counted} · working` : counted,
+    // Rows layout has room for a mark and a count and nothing else, so the
+    // state rides the TONE there instead of the text.
+    denseLabel: UNMARKED_AGENTS.includes(agent) ? counted : count === 1 ? '' : `×${String(count)}`,
+    title: [
+      count === 1
+        ? `A ${name} session is running in this container.`
+        : `${String(count)} ${name} sessions are running in this container.`,
+      ...sessions.map(describeSession),
+      count === 1 ? 'Stopping the container ends it.' : 'Stopping the container ends them.',
+    ].join('\n'),
+    tone: working ? 'working' : 'running',
+  };
 }
 
 /**
@@ -865,18 +905,29 @@ export function stopWarning(
   // warning below the fold of a tooltip.
   const working = claude.some(isWorking);
 
+  // Named when every session is the same agent, and listed when they are not:
+  // "3 agent sessions" alone would leave the user guessing which ones.
+  const agents = AGENT_IDS.filter((id) =>
+    claude.some(
+      (status) => status?.kind === 'running' && status.sessions.some((s) => s.agent === id),
+    ),
+  );
+  const [only] = agents;
+  const kind = agents.length === 1 && only !== undefined ? agentName(only) : 'agent';
+  const which = agents.length > 1 ? ` (${agents.map(agentName).join(', ')})` : '';
+
   if (sessions === 1) {
     lines.push(
       working
-        ? 'A Claude Code session is working in here right now. Stopping ends it mid-task.'
-        : 'A Claude Code session is running in here. Stopping ends it.',
+        ? `A ${kind} session is working in here right now. Stopping ends it mid-task.`
+        : `A ${kind} session is running in here. Stopping ends it.`,
     );
   }
   if (sessions > 1) {
     lines.push(
       working
-        ? `${String(sessions)} Claude Code sessions are running in here and at least one is working right now. Stopping ends them mid-task.`
-        : `${String(sessions)} Claude Code sessions are running in here. Stopping ends them.`,
+        ? `${String(sessions)} ${kind} sessions${which} are running in here and at least one is working right now. Stopping ends them mid-task.`
+        : `${String(sessions)} ${kind} sessions${which} are running in here. Stopping ends them.`,
     );
   }
 

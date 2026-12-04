@@ -581,6 +581,24 @@ Four things this feature will break on if they are forgotten:
   an ordinary checkout, which is worse than no badge — the badge only earns its
   place if it is believed.
 
+**Other agents ride the same table.** `AGENTS` in `claude.ts` lists Claude
+Code, GitHub Copilot CLI, Codex and Gemini CLI, each as npm package paths plus
+executable names, and every session carries an `agent`. `agentBadges` draws one
+badge per agent present (`AgentGlyph.tsx` has the marks), and `stopWarning`
+names the agent, or lists them when they differ. The types keep their `Claude`
+names; renaming them was churn with no behaviour behind it. Three rules:
+
+- **A package is matched with its trailing slash where a longer one shares its
+  prefix.** `@github/copilot` also begins `@github/copilot-language-server`,
+  an editor's completion backend and not an agent session.
+- **Only Claude Code's signature has been checked against a real process
+  table.** The other three are from each CLI's published package and binary
+  names. A missing badge for one of them is a row to fix in `AGENTS`.
+- **An agent with no process of its own cannot be seen.** Copilot Chat inside
+  VS Code runs in the extension host with every other extension, so `top`
+  shows the same row whether a chat is working or was never opened. It shows
+  as an attached editor and nothing more.
+
 Three arms of `ClaudeStatus` render as nothing (`none`, `not-applicable`, and a
 container not yet polled) and one renders as an uncertain badge (`unknown`).
 Keep them distinct: **the absence of a badge is how a card says stopping is
