@@ -7,7 +7,9 @@ import { ViewPicker } from './ViewPicker.js';
 
 describe('ViewPicker', () => {
   it('marks the current layout as pressed and the others as not', () => {
-    render(<ViewPicker view={{ layout: 'rows', theme: 'dark' }} onChange={vi.fn()} />);
+    render(
+      <ViewPicker view={{ layout: 'rows', theme: 'dark', buttons: 'words' }} onChange={vi.fn()} />,
+    );
 
     expect(screen.getByRole('button', { name: 'Rows' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Grid' }).getAttribute('aria-pressed')).toBe('false');
@@ -20,18 +22,25 @@ describe('ViewPicker', () => {
    */
   it('reports a layout change without disturbing the theme', async () => {
     const onChange = vi.fn();
-    render(<ViewPicker view={{ layout: 'grid', theme: 'light' }} onChange={onChange} />);
+    render(
+      <ViewPicker
+        view={{ layout: 'grid', theme: 'light', buttons: 'words' }}
+        onChange={onChange}
+      />,
+    );
 
     await userEvent.click(screen.getByRole('button', { name: 'Rows' }));
-    expect(onChange).toHaveBeenCalledWith({ layout: 'rows', theme: 'light' });
+    expect(onChange).toHaveBeenCalledWith({ layout: 'rows', theme: 'light', buttons: 'words' });
   });
 
   it('reports a theme change without disturbing the layout', async () => {
     const onChange = vi.fn();
-    render(<ViewPicker view={{ layout: 'rows', theme: 'dark' }} onChange={onChange} />);
+    render(
+      <ViewPicker view={{ layout: 'rows', theme: 'dark', buttons: 'words' }} onChange={onChange} />,
+    );
 
     await userEvent.selectOptions(screen.getByRole('combobox'), 'auto');
-    expect(onChange).toHaveBeenCalledWith({ layout: 'rows', theme: 'auto' });
+    expect(onChange).toHaveBeenCalledWith({ layout: 'rows', theme: 'auto', buttons: 'words' });
   });
 
   /** Every layout is reachable, including the default. */

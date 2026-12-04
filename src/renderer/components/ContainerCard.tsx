@@ -19,9 +19,12 @@ import {
   branchMenu as branchMenuView,
   cardTitle,
   claudeBadge,
+  closeWindowAction,
   editorAction,
   editorBadge,
+  folderMissing,
   killAction,
+  removeAction,
   rebuildAction,
   stopWarning,
   openBlockedReason,
@@ -31,6 +34,8 @@ import {
   visiblePorts,
 } from '../presenters.js';
 import type { LifecycleVerb } from '../viewmodels/useDiscovery.js';
+import type { ButtonStyle } from '../view.js';
+import { ActionLabel } from './ActionLabel.js';
 import { BranchMenu } from './BranchMenu.js';
 import { ClaudeGlyph } from './ClaudeGlyph.js';
 import { EditorGlyph } from './EditorGlyph.js';
@@ -64,6 +69,8 @@ interface Props {
    * is dropped without a `title` keeping it reachable.
    */
   readonly dense?: boolean;
+  /** Words or icons on the action buttons. Words unless told otherwise. */
+  readonly buttons?: ButtonStyle;
   /**
    * Whether Claude Code is running in this container.
    *
@@ -111,6 +118,8 @@ interface Props {
   readonly onStop: (container: DevContainer) => void;
   readonly onKill: (container: DevContainer) => void;
   readonly onRebuild: (container: DevContainer) => void;
+  readonly onRemove: (container: DevContainer) => void;
+  readonly onCloseWindow: (container: DevContainer) => void;
   readonly onOpen: (container: DevContainer) => void;
   readonly onOpenTerminal: (container: DevContainer) => void;
   readonly onStartupCommandChange: (container: DevContainer, command: string) => void;
@@ -135,6 +144,7 @@ export function ContainerCard({
   busyAction,
   now,
   dense = false,
+  buttons = 'words',
   claude,
   editor,
   git,
@@ -144,6 +154,8 @@ export function ContainerCard({
   onStop,
   onKill,
   onRebuild,
+  onRemove,
+  onCloseWindow,
   onOpen,
   onOpenTerminal,
   onStartupCommandChange,
@@ -160,26 +172,57 @@ export function ContainerCard({
   const action = editorAction(editor, editorName, blocked, dense);
   const kill = killAction(warning, dense);
   const rebuild = rebuildAction(container, buildGate, warning, dense);
+  const missing = folderMissing(git);
+  const remove = removeAction(container);
+  const closeWindow = closeWindowAction(container);
+  // A hanging stop is the moment Force stop exists for, so that is the one
+  // time it leaves the menu and sits beside the button it overrides.
+  const killInline = canStop(container.runtime) && busy && busyAction === 'stop';
+  const hasChips =
+    branch !== undefined ||
+    agent !== undefined ||
+    missing !== undefined ||
+    attached !== undefined ||
+    badge !== undefined;
+  // Derived, not state: the popovers below are the browser's own, opened and
+  // light-dismissed by `popovertarget` with no hook behind them. A View holds
+  // no state, and a menu that needs none is the one that cannot get out of
+  // step with the card it belongs to.
+  const menuId = `card-menu-${container.id}`;
+  const confirmId = `card-remove-${container.id}`;
 
   return (
-    <article className={cardClass(container.runtime, unresolved)}>
+    <article
+      className={`${cardClass(container.runtime, unresolved)}${missing === undefined ? '' : ' card-missing'}`}
+    >
+      {/* Name and state, and nothing else. The chips used to share this line
+          and the name lost: a branch, an agent badge and two activity badges
+          squeezed `platform_devcontainer-app-1` down to `platfo…` on the one
+          card where telling containers apart mattered most. */}
       <header className="card-head">
-        <div className="card-title">
+        <div className="card-name">
           <StatusDot runtime={container.runtime} />
-          <h2>{cardTitle(container)}</h2>
-          {/* Beside the name rather than in the meta list below it: the branch
-              is the second thing a person needs to identify a checkout, and the
-              meta list is the part the rows layout hides. Long branch names are
-              ellipsised by the stylesheet and kept whole in `title`. */}
+          <h2 title={cardTitle(container)}>{cardTitle(container)}</h2>
+        </div>
+        <span className={statusTextClass(container.runtime)}>
+          {statusLabel(container.runtime, now)}
+        </span>
+      </header>
+
+      {/* Everything that qualifies the name, on a line of its own that wraps.
+          Absent altogether when there is nothing to say, so a plain container
+          does not carry an empty band. */}
+      {hasChips && (
+        <div className="card-chips">
           {branch !== undefined && (
             <span className="branch-chip-slot">
               {/*
-                A button when the card was given a menu to open, and a plain
-                span otherwise. The two are not interchangeable and the split is
-                not laziness: a button that opens nothing is a control that lies
-                about being one, and `branchMenu` is absent exactly where there
-                is nothing to open — a card rendered without the binding.
-              */}
+              A button when the card was given a menu to open, and a plain
+              span otherwise. The two are not interchangeable and the split is
+              not laziness: a button that opens nothing is a control that lies
+              about being one, and `branchMenu` is absent exactly where there
+              is nothing to open, a card rendered without the binding.
+            */}
               {branchMenu === undefined ? (
                 <span
                   className={`branch-chip branch-chip-${branch.tone}`}
@@ -190,9 +233,9 @@ export function ContainerCard({
                     ⎇
                   </span>
                   {/* Wrapped rather than left as a bare text node:
-                      `text-overflow` has nothing to act on inside a flex
-                      container, so an unwrapped name is CLIPPED to nothing on a
-                      narrow window instead of ellipsised to `clau…`. */}
+                    `text-overflow` has nothing to act on inside a flex
+                    container, so an unwrapped name is CLIPPED to nothing on a
+                    narrow window instead of ellipsised to `clau…`. */}
                   <span className="branch-chip-name">{branch.text}</span>
                   <BranchCounts chip={branch} />
                 </span>
@@ -238,11 +281,14 @@ export function ContainerCard({
               {dense ? agent.short : agent.text}
             </span>
           )}
-        </div>
-        <div className="card-head-right">
+          {missing !== undefined && (
+            <span className="chip-missing" title={missing.title}>
+              {missing.chip}
+            </span>
+          )}
           {/* Shortened under `dense` to a bare count, with the full text kept
-              in `title` — the same contract as the image row and the primary
-              button. The session count, pids and uptimes are all in there. */}
+            in `title`, the same contract as the image row and the primary
+            button. The session count, pids and uptimes are all in there. */}
           {attached !== undefined && (
             <span
               className={`badge badge-editor badge-editor-${attached.tone}`}
@@ -250,11 +296,11 @@ export function ContainerCard({
               aria-label={`${attached.label} attached`}
             >
               {/* Rows layout draws the editors' own marks rather than a name
-                  it has no width for. The mark is what a user recognises
-                  without reading, which is the whole job of a one-line row —
-                  and unlike the generic glyph it replaces, it says WHICH
-                  editor. `aria-label` above carries the names regardless, so
-                  nothing is lost to a reader who cannot see the shape. */}
+                it has no width for. The mark is what a user recognises
+                without reading, which is the whole job of a one-line row,
+                and unlike the generic glyph it replaces, it says WHICH
+                editor. `aria-label` above carries the names regardless, so
+                nothing is lost to a reader who cannot see the shape. */}
               {dense && attached.editors.length > 0
                 ? attached.editors.map((flavour) => <EditorGlyph key={flavour} flavour={flavour} />)
                 : dense
@@ -269,31 +315,28 @@ export function ContainerCard({
               aria-label={badge.label}
             >
               {/* The mark in BOTH layouts, unlike the editor badge beside it,
-                  which only draws one when it has no room for a name. There is
-                  only ever one product here, so the shape is not being asked
-                  to distinguish between several — it is the fastest way to
-                  recognise the badge, which is worth its width even where
-                  there is room for text.
+                which only draws one when it has no room for a name. There is
+                only ever one product here, so the shape is not being asked
+                to distinguish between several, it is the fastest way to
+                recognise the badge, which is worth its width even where
+                there is room for text.
 
-                  The WORD stays wherever it fits, though, and the redundancy
-                  is deliberate: this badge guards a destructive click, and a
-                  bare orange asterisk means nothing to somebody who has not
-                  seen it before. Only the rows layout, which has no room for
-                  it, falls back to the mark plus a count. */}
+                The WORD stays wherever it fits, though, and the redundancy
+                is deliberate: this badge guards a destructive click, and a
+                bare orange asterisk means nothing to somebody who has not
+                seen it before. Only the rows layout, which has no room for
+                it, falls back to the mark plus a count. */}
               <ClaudeGlyph />
               {dense ? badge.denseLabel : badge.label}
             </span>
           )}
-          <span className={statusTextClass(container.runtime)}>
-            {statusLabel(container.runtime, now)}
-          </span>
         </div>
-      </header>
+      )}
 
       <dl className="card-meta">
         <dt className="meta-folder">Folder</dt>
         <dd
-          className={`meta-folder${unresolved ? ' unresolved' : ''}`}
+          className={`meta-folder${unresolved ? ' unresolved' : ''}${missing === undefined ? '' : ' missing'}`}
           title={hostPathLabel(container.localFolder)}
         >
           {hostPathLabel(container.localFolder)}
@@ -339,43 +382,66 @@ export function ContainerCard({
         />
       </dl>
 
-      <footer className="card-actions">
-        {/* One button. It says Focus once an editor is attached and Open when
-            none is, and it does the same thing either way — see
-            `editorAction`. */}
-        <button
-          type="button"
-          className="primary"
-          disabled={busy || blocked !== undefined}
-          title={action.title}
-          onClick={() => {
-            onOpen(container);
-          }}
-        >
-          {action.label}
-        </button>
+      {missing !== undefined && <p className="card-note">{missing.note}</p>}
 
-        <button
-          type="button"
-          disabled={busy || terminalBlocked !== undefined}
-          title={
-            terminalBlocked ??
-            `Open a shell in this container${terminalName === undefined ? '' : ` with ${terminalName}`}.`
-          }
-          onClick={() => {
-            onOpenTerminal(container);
-          }}
-        >
-          Terminal
-        </button>
+      <footer className="card-actions">
+        {/* With the folder gone there is nothing to open, so the primary slot
+            goes to the one thing left to do about this container. */}
+        {missing !== undefined ? (
+          <button
+            type="button"
+            className="danger"
+            title={remove.title}
+            disabled={busy || remove.disabledReason !== undefined}
+            popoverTarget={confirmId}
+          >
+            <ActionLabel
+              icon="remove"
+              style={buttons}
+              text={busy && busyAction === 'remove' ? 'Removing…' : remove.label}
+            />
+          </button>
+        ) : (
+          /* One button. It says Focus once an editor is attached and Open when
+             none is, and it does the same thing either way, see
+             `editorAction`. */
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || blocked !== undefined}
+            title={action.title}
+            onClick={() => {
+              onOpen(container);
+            }}
+          >
+            <ActionLabel icon={action.icon} style={buttons} text={action.label} />
+          </button>
+        )}
+
+        {missing === undefined && (
+          <button
+            type="button"
+            disabled={busy || terminalBlocked !== undefined}
+            title={
+              terminalBlocked ??
+              `Open a shell in this container${terminalName === undefined ? '' : ` with ${terminalName}`}.`
+            }
+            onClick={() => {
+              onOpenTerminal(container);
+            }}
+          >
+            <ActionLabel icon="terminal" style={buttons} text="Terminal" />
+          </button>
+        )}
 
         {canStop(container.runtime) && (
           <button
             type="button"
-            // Annotated, not gated. Stopping a container with a live agent in
-            // it stays one click — it just stops being an uninformed one.
             className={warning === undefined ? undefined : 'warn'}
-            title={warning}
+            // No tooltip at all when there is nothing to warn about: on this
+            // button a title MEANS a warning. Icons are the one exception,
+            // because a mark with no name anywhere is a guess.
+            title={warning ?? (buttons === 'icons' ? 'Stop' : undefined)}
             disabled={busy}
             onClick={() => {
               onStop(container);
@@ -384,52 +450,146 @@ export function ContainerCard({
             {/* "Stopping…" only when a STOP holds the claim — an open or a
                 terminal resolving on this card is not a stop, and saying so
                 used to be this label's one small lie. */}
-            {busy && busyAction === 'stop' ? 'Stopping…' : 'Stop'}
+            <ActionLabel
+              icon="stop"
+              style={buttons}
+              text={busy && busyAction === 'stop' ? 'Stopping…' : 'Stop'}
+            />
           </button>
         )}
 
-        {canStop(container.runtime) && (
+        {killInline && (
           <button
             type="button"
             className={warning === undefined ? 'kill' : 'kill warn'}
             title={kill.title}
-            // Clickable THROUGH a hanging stop — that is this button's whole
-            // reason to exist. Disabled once a kill of its own is in flight.
-            disabled={busy && busyAction !== 'stop'}
             onClick={() => {
               onKill(container);
             }}
           >
-            {busy && busyAction === 'kill' ? 'Killing…' : kill.label}
+            <ActionLabel icon="kill" style={buttons} text={kill.label} />
           </button>
         )}
 
-        {canStart(container.runtime) && (
+        {canStart(container.runtime) && missing === undefined && (
           <button
             type="button"
+            title={buttons === 'icons' ? 'Start' : undefined}
             disabled={busy}
             onClick={() => {
               onStart(container);
             }}
           >
-            {busy && busyAction === 'start' ? 'Starting…' : 'Start'}
+            <ActionLabel
+              icon="start"
+              style={buttons}
+              text={busy && busyAction === 'start' ? 'Starting…' : 'Start'}
+            />
           </button>
         )}
 
-        {/* Last and quiet: the rarest action on the row, and the slowest. A
-            disabled Rebuild always says why in its title — same promise the
-            branch menu makes. */}
+        {/* The rare and the destructive, one click further away. Every item
+            keeps its own disabled state and its own reason; the menu only
+            changes how far the hand has to travel. */}
         <button
           type="button"
-          className="rebuild"
-          title={rebuild.title}
-          disabled={busy || rebuild.disabledReason !== undefined}
-          onClick={() => {
-            onRebuild(container);
-          }}
+          className="more"
+          aria-label={`More actions for ${cardTitle(container)}`}
+          title="More actions"
+          popoverTarget={menuId}
         >
-          {busy && busyAction === 'rebuild' ? 'Rebuilding…' : rebuild.label}
+          <span aria-hidden="true">•••</span>
         </button>
+
+        <div id={menuId} className="card-menu" popover="auto" role="menu">
+          <button
+            type="button"
+            role="menuitem"
+            className="rebuild"
+            title={rebuild.title}
+            disabled={busy || rebuild.disabledReason !== undefined}
+            popoverTarget={menuId}
+            popoverTargetAction="hide"
+            onClick={() => {
+              onRebuild(container);
+            }}
+          >
+            {busy && busyAction === 'rebuild' ? 'Rebuilding…' : rebuild.label}
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            title={closeWindow.title}
+            disabled={busy || closeWindow.disabledReason !== undefined}
+            popoverTarget={menuId}
+            popoverTargetAction="hide"
+            onClick={() => {
+              onCloseWindow(container);
+            }}
+          >
+            {busy && busyAction === 'close-window' ? 'Closing…' : closeWindow.label}
+          </button>
+
+          <hr />
+
+          {canStop(container.runtime) && !killInline && (
+            <button
+              type="button"
+              role="menuitem"
+              className={warning === undefined ? 'kill' : 'kill warn'}
+              title={kill.title}
+              disabled={busy && busyAction !== 'stop'}
+              popoverTarget={menuId}
+              popoverTargetAction="hide"
+              onClick={() => {
+                onKill(container);
+              }}
+            >
+              {busy && busyAction === 'kill' ? 'Killing…' : kill.label}
+            </button>
+          )}
+
+          {/* Opens the confirmation rather than acting. A second `auto`
+              popover closes this one on its way up, which is the hand-off a
+              menu item ending in an ellipsis promises. */}
+          {missing === undefined && (
+            <button
+              type="button"
+              role="menuitem"
+              className="danger-item"
+              title={remove.title}
+              disabled={busy || remove.disabledReason !== undefined}
+              popoverTarget={confirmId}
+            >
+              {remove.label}…
+            </button>
+          )}
+        </div>
+
+        {/* The only confirmation in the app, for the only action that cannot
+            be undone from inside it. Dismissed by Escape, by a click outside,
+            or by Cancel, and the destructive button is not the one focus
+            lands on. */}
+        <div id={confirmId} className="card-confirm" popover="auto" role="dialog">
+          <p>{remove.confirm}</p>
+          <div className="card-confirm-actions">
+            <button type="button" popoverTarget={confirmId} popoverTargetAction="hide">
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="danger"
+              popoverTarget={confirmId}
+              popoverTargetAction="hide"
+              onClick={() => {
+                onRemove(container);
+              }}
+            >
+              Remove
+            </button>
+          </div>
+        </div>
       </footer>
     </article>
   );

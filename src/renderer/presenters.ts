@@ -41,7 +41,7 @@ import {
   treeBlockedReason,
 } from '../models/index.js';
 import type { DiscoverySnapshot } from '../shared/ipc.js';
-import { canExec, describeTarget, relativeTime, runtimeLabel } from './format.js';
+import { canExec, canStop, describeTarget, relativeTime, runtimeLabel } from './format.js';
 
 /**
  * Anything thrown, as a sentence.
@@ -160,6 +160,8 @@ export function openBlockedReason(
 export interface EditorAction {
   readonly label: string;
   readonly title: string;
+  /** Which mark stands in for the label when the buttons are set to icons. */
+  readonly icon: 'open' | 'focus';
 }
 
 export function editorAction(
@@ -172,6 +174,7 @@ export function editorAction(
     return {
       label: dense ? 'Open' : `Open in ${editorName}`,
       title: blocked ?? `Open in ${editorName}`,
+      icon: 'open',
     };
   }
 
@@ -184,6 +187,7 @@ export function editorAction(
       // URI, so this raises the one showing THIS container rather than
       // whatever was last in front.
       `Bring the ${names} window already attached to this container to the front. Nothing new is opened.`,
+    icon: 'focus',
   };
 }
 
@@ -412,8 +416,12 @@ export function branchChip(status: GitStatus | undefined): BranchChip | undefine
   if (status === undefined) return undefined;
 
   switch (status.kind) {
+    // `missing` draws no chip either: a deleted folder has no branch. It is
+    // reported by `folderMissing`, as a state of the card rather than of the
+    // checkout.
     case 'none':
     case 'unknown':
+    case 'missing':
       return undefined;
 
     case 'branch':
@@ -778,11 +786,10 @@ export function rebuildAction(
   container: DevContainer,
   gate: BuildGate,
   warning: string | undefined,
-  dense: boolean,
+  _dense: boolean,
 ): RebuildAction {
   // One word in both layouts — unlike Force stop there is no shorter honest
   // spelling, and `dense` stays in the signature so the callers stay uniform.
-  void dense;
   const label = 'Rebuild';
   const blocked =
     gate.reason ??
@@ -1065,4 +1072,97 @@ export function updateSummary(status: UpdateStatus, now: number): UpdateSummary 
           : `${checked} Click to see how to install it.`,
       };
   }
+}
+
+/**
+ * What a card says when its workspace folder is no longer on disk.
+ *
+ * A container outlives the repository it was built from: delete the folder and
+ * Docker goes on listing the container exactly as before, so the list looks
+ * current while carrying something that can never be opened again. This is the
+ * one reading that can tell, `GitStatus.missing`, from the host-folder poll.
+ *
+ * "Not found", not "deleted": an unplugged drive and an unmounted share look
+ * the same from here, and the card's next offer is to remove the container.
+ * The wording has to leave room for the reader to know better.
+ */
+export interface FolderMissing {
+  readonly chip: string;
+  readonly title: string;
+  readonly note: string;
+}
+
+export function folderMissing(git: GitStatus | undefined): FolderMissing | undefined {
+  if (git?.kind !== 'missing') return undefined;
+  return {
+    chip: 'Folder not found',
+    title:
+      'The folder this container was built from is not on disk any more. It may have been deleted or moved, or it is on a drive that is not connected.',
+    note: 'The workspace folder is gone, so there is nothing for an editor to open. If you deleted the project, remove the container too.',
+  };
+}
+
+/**
+ * The Remove action: what it says, why it is off, and what it asks before it
+ * acts.
+ *
+ * Offered on every container that is not running, and PROMOTED to the card's
+ * primary slot when the folder is missing, that is the case it exists for.
+ * A running container is disabled with the reason rather than hidden: the
+ * answer to "where is Remove?" should be "stop it first", on the button.
+ *
+ * `confirm` is the sentence the confirmation shows. It names the container
+ * and says what survives, because the second click is the only thing between
+ * the user and a deletion.
+ */
+export interface RemoveAction {
+  readonly label: string;
+  readonly title: string;
+  readonly disabledReason?: string;
+  readonly confirm: string;
+}
+
+export function removeAction(container: DevContainer): RemoveAction {
+  const label = 'Remove container';
+  const confirm = `Remove ${container.name}? The container and anything written inside it are deleted. The workspace folder and named volumes are kept.`;
+
+  if (canStop(container.runtime)) {
+    const disabledReason = 'Stop this container first. A running container is never removed.';
+    return { label, title: disabledReason, disabledReason, confirm };
+  }
+
+  return {
+    label,
+    title:
+      'Delete this container from the engine. The workspace folder and named volumes are kept.',
+    confirm,
+  };
+}
+
+/**
+ * The Close-window action.
+ *
+ * Always offered, attached or not: the moment it is wanted most is AFTER a
+ * force stop, when the container is gone, the process table with it, and the
+ * window is still sitting there reporting the loss. Gating it on the
+ * attachment badge would hide it exactly then.
+ */
+export interface CloseWindowAction {
+  readonly label: string;
+  readonly title: string;
+  readonly disabledReason?: string;
+}
+
+export function closeWindowAction(container: DevContainer): CloseWindowAction {
+  const label = 'Close VS Code window';
+  if (container.workspaceFolder === undefined) {
+    const disabledReason =
+      'This container does not record which folder it opens, so its window cannot be told apart from any other.';
+    return { label, title: disabledReason, disabledReason };
+  }
+  return {
+    label,
+    title:
+      'Ask the VS Code window on this container to close, the way its own close button would. It still prompts for unsaved files. Found by window title, so a customised title is not matched.',
+  };
 }

@@ -49,6 +49,8 @@ function renderCard(
     onStop: vi.fn(),
     onKill: vi.fn(),
     onRebuild: vi.fn(),
+    onRemove: vi.fn(),
+    onCloseWindow: vi.fn(),
     onOpen: vi.fn(),
     onOpenTerminal: vi.fn(),
     onStartupCommandChange: vi.fn(),
@@ -103,6 +105,8 @@ describe('ContainerCard', () => {
           onStop={vi.fn()}
           onKill={vi.fn()}
           onRebuild={vi.fn()}
+          onRemove={vi.fn()}
+          onCloseWindow={vi.fn()}
           buildGate={{ ready: true }}
           onOpen={vi.fn()}
           onOpenTerminal={vi.fn()}
@@ -148,10 +152,10 @@ describe('ContainerCard', () => {
     });
 
     it('is disabled, naming the editor, when that editor is not installed', () => {
-      renderCard(devContainer(), { editorAvailable: false, editorName: 'Cursor' });
-      const button = screen.getByRole('button', { name: 'Open in Cursor' });
+      renderCard(devContainer(), { editorAvailable: false, editorName: 'VS Code Insiders' });
+      const button = screen.getByRole('button', { name: 'Open in VS Code Insiders' });
       expect(button.hasAttribute('disabled')).toBe(true);
-      expect(button.getAttribute('title')).toMatch(/Cursor was not found/i);
+      expect(button.getAttribute('title')).toMatch(/VS Code Insiders was not found/i);
     });
 
     /**
@@ -219,7 +223,7 @@ describe('ContainerCard', () => {
     it('draws a mark per attached editor rather than a generic glyph', () => {
       const { dom } = renderCard(devContainer(), {
         dense: true,
-        editor: { kind: 'attached', editors: ['vscode', 'cursor'] },
+        editor: { kind: 'attached', editors: ['vscode', 'vscode-insiders'] },
       });
 
       const badge = dom.querySelector('.badge-editor');
@@ -230,7 +234,7 @@ describe('ContainerCard', () => {
       // replace the explanation with a bare product name. The names live in
       // `aria-label` and `title` on the badge, asserted just below.
       expect(badge?.querySelectorAll('title')).toHaveLength(0);
-      expect(badge?.getAttribute('aria-label')).toBe('VS Code, Cursor attached');
+      expect(badge?.getAttribute('aria-label')).toBe('VS Code, VS Code Insiders attached');
     });
 
     /** Nothing is lost to a reader who cannot see the shape. */
@@ -366,7 +370,7 @@ describe('ContainerCard', () => {
     it('kills the container it sits on', async () => {
       const container = devContainer();
       const { onKill } = renderCard(container);
-      await userEvent.click(screen.getByRole('button', { name: 'Force stop' }));
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Force stop', hidden: true }));
       expect(onKill.mock.calls.at(-1)).toEqual([container]);
     });
 
@@ -376,7 +380,7 @@ describe('ContainerCard', () => {
           runtime: { state: 'exited', exitCode: 0, finishedAt: new Date(NOW - 3_600_000) },
         }),
       );
-      expect(screen.queryByRole('button', { name: 'Force stop' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Force stop', hidden: true })).toBeNull();
     });
 
     /**
@@ -393,7 +397,7 @@ describe('ContainerCard', () => {
 
     it('is disabled while its own kill is in flight', () => {
       renderCard(devContainer(), { busy: true, busyAction: 'kill' });
-      const kill = screen.getByRole('button', { name: 'Killing…' });
+      const kill = screen.getByRole('menuitem', { name: 'Killing…', hidden: true });
       expect(kill.hasAttribute('disabled')).toBe(true);
     });
 
@@ -406,7 +410,7 @@ describe('ContainerCard', () => {
           ],
         },
       });
-      const kill = screen.getByRole('button', { name: 'Force stop' });
+      const kill = screen.getByRole('menuitem', { name: 'Force stop', hidden: true });
       expect(kill.getAttribute('title')).toContain('SIGKILL');
       expect(kill.getAttribute('title')).toContain('Claude Code session');
     });
@@ -416,7 +420,7 @@ describe('ContainerCard', () => {
     it('rebuilds the container it sits on', async () => {
       const container = devContainer();
       const { onRebuild } = renderCard(container);
-      await userEvent.click(screen.getByRole('button', { name: 'Rebuild' }));
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Rebuild', hidden: true }));
       expect(onRebuild.mock.calls.at(-1)).toEqual([container]);
     });
 
@@ -425,16 +429,18 @@ describe('ContainerCard', () => {
       renderCard(devContainer(), {
         buildGate: { ready: false, reason: 'The devcontainer CLI was not found on this machine.' },
       });
-      const rebuild = screen.getByRole('button', { name: 'Rebuild' });
+      const rebuild = screen.getByRole('menuitem', { name: 'Rebuild', hidden: true });
       expect(rebuild.hasAttribute('disabled')).toBe(true);
       expect(rebuild.getAttribute('title')).toContain('devcontainer CLI');
     });
 
     it('says Rebuilding… while its own claim is in flight', () => {
       renderCard(devContainer(), { busy: true, busyAction: 'rebuild' });
-      expect(screen.getByRole('button', { name: 'Rebuilding…' }).hasAttribute('disabled')).toBe(
-        true,
-      );
+      expect(
+        screen
+          .getByRole('menuitem', { name: 'Rebuilding…', hidden: true })
+          .hasAttribute('disabled'),
+      ).toBe(true);
     });
   });
 
@@ -475,6 +481,8 @@ describe('ContainerCard', () => {
           onStop={vi.fn()}
           onKill={vi.fn()}
           onRebuild={vi.fn()}
+          onRemove={vi.fn()}
+          onCloseWindow={vi.fn()}
           buildGate={{ ready: true }}
           onOpen={vi.fn()}
           onOpenTerminal={vi.fn()}
@@ -828,10 +836,12 @@ describe('ContainerCard', () => {
         branchMenu: binding({ open: true, listing: CLEAN }),
       });
 
-      const current = screen.getByRole('menuitem', { name: /main/ });
+      const current = screen.getByRole('menuitem', { name: /main/, hidden: true });
       expect(current.className).toContain('current');
       expect(current.hasAttribute('disabled')).toBe(true);
-      expect(screen.getByRole('menuitem', { name: /feature\/dark-theme/ })).toBeDefined();
+      expect(
+        screen.getByRole('menuitem', { name: /feature\/dark-theme/, hidden: true }),
+      ).toBeDefined();
     });
 
     it('switches to the branch that was clicked', async () => {
@@ -841,7 +851,9 @@ describe('ContainerCard', () => {
         branchMenu: binding({ open: true, listing: CLEAN, onSwitch }),
       });
 
-      await userEvent.click(screen.getByRole('menuitem', { name: /feature\/dark-theme/ }));
+      await userEvent.click(
+        screen.getByRole('menuitem', { name: /feature\/dark-theme/, hidden: true }),
+      );
       expect(onSwitch).toHaveBeenCalledWith('feature/dark-theme');
     });
 
@@ -959,6 +971,134 @@ describe('ContainerCard', () => {
       });
 
       expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
+    });
+  });
+
+  /**
+   * The rare and the destructive live one click further away, in the browser's
+   * own popover. A closed popover is hidden, and jsdom cannot open one, so
+   * these find the items with `hidden: true`: what is asserted is what each
+   * item does and says, not whether the browser drew the menu.
+   */
+  describe('the action menu', () => {
+    const exited = () =>
+      devContainer({
+        runtime: { state: 'exited', exitCode: 0, finishedAt: new Date(NOW - 3_600_000) },
+      });
+
+    it('asks to close the editor window on the container it sits on', async () => {
+      const container = devContainer();
+      const { onCloseWindow } = renderCard(container);
+      await userEvent.click(
+        screen.getByRole('menuitem', { name: 'Close VS Code window', hidden: true }),
+      );
+      expect(onCloseWindow.mock.calls.at(-1)).toEqual([container]);
+    });
+
+    it('offers Close window on a stopped container too, which is when it is wanted', () => {
+      renderCard(exited());
+      expect(
+        screen
+          .getByRole('menuitem', { name: 'Close VS Code window', hidden: true })
+          .hasAttribute('disabled'),
+      ).toBe(false);
+    });
+
+    it('disables Remove on a running container and says to stop it first', () => {
+      renderCard(devContainer());
+      const remove = screen.getByRole('menuitem', { name: 'Remove container…', hidden: true });
+      expect(remove.hasAttribute('disabled')).toBe(true);
+      expect(remove.getAttribute('title')).toContain('Stop this container first');
+    });
+
+    /** The menu item only opens the confirmation; the second click removes. */
+    it('removes only from the confirmation, never from the menu item', async () => {
+      const container = exited();
+      const { onRemove } = renderCard(container);
+
+      await userEvent.click(
+        screen.getByRole('menuitem', { name: 'Remove container…', hidden: true }),
+      );
+      expect(onRemove).not.toHaveBeenCalled();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Remove', hidden: true }));
+      expect(onRemove.mock.calls.at(-1)).toEqual([container]);
+    });
+
+    it('names the container and what survives in the confirmation', () => {
+      renderCard(exited());
+      const dialog = screen.getByRole('dialog', { hidden: true });
+      expect(dialog.textContent).toContain('vsc-webapp');
+      expect(dialog.textContent).toContain('named volumes are kept');
+    });
+
+    it('does not remove on Cancel', async () => {
+      const { onRemove } = renderCard(exited());
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel', hidden: true }));
+      expect(onRemove).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * The deleted project. The container outlives its folder, so the card says
+   * so and swaps the one action that cannot work for the one that is left.
+   */
+  describe('when the workspace folder is gone', () => {
+    const orphan = () =>
+      devContainer({
+        runtime: { state: 'exited', exitCode: 0, finishedAt: new Date(NOW - 3_600_000) },
+      });
+
+    it('says the folder was not found', () => {
+      renderCard(orphan(), { git: { kind: 'missing' } });
+      expect(screen.getByText('Folder not found')).toBeDefined();
+    });
+
+    it('offers Remove in place of Open, Terminal and Start', () => {
+      renderCard(orphan(), { git: { kind: 'missing' } });
+      expect(screen.getByRole('button', { name: 'Remove container' })).toBeDefined();
+      expect(screen.queryByRole('button', { name: /^Open in/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Terminal' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+    });
+
+    it('keeps Stop, and Remove disabled, while the container is still running', () => {
+      renderCard(devContainer(), { git: { kind: 'missing' } });
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeDefined();
+      expect(
+        screen.getByRole('button', { name: 'Remove container' }).hasAttribute('disabled'),
+      ).toBe(true);
+    });
+
+    it('says nothing of the kind for a folder that is merely not a checkout', () => {
+      renderCard(orphan(), { git: { kind: 'none' } });
+      expect(screen.queryByText('Folder not found')).toBeNull();
+      expect(screen.getByRole('button', { name: /^Open in/ })).toBeDefined();
+    });
+  });
+
+  /**
+   * The icon style changes what is drawn and nothing about what a control is:
+   * every button keeps its accessible name, and gains a tooltip carrying it.
+   */
+  describe('with icons for button labels', () => {
+    it('keeps every accessible name', () => {
+      renderCard(devContainer(), { buttons: 'icons' });
+      expect(screen.getByRole('button', { name: 'Open in VS Code' })).toBeDefined();
+      expect(screen.getByRole('button', { name: 'Terminal' })).toBeDefined();
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeDefined();
+    });
+
+    it('draws a mark and names it in the tooltip', () => {
+      renderCard(devContainer(), { buttons: 'icons' });
+      const stop = screen.getByRole('button', { name: 'Stop' });
+      expect(stop.querySelector('svg')).not.toBeNull();
+      expect(stop.getAttribute('title')).toBe('Stop');
+    });
+
+    it('draws no mark at all in the words style', () => {
+      renderCard(devContainer());
+      expect(screen.getByRole('button', { name: 'Stop' }).querySelector('svg')).toBeNull();
     });
   });
 });

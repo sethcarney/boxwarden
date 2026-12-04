@@ -13,6 +13,13 @@ export type {
 export { asContainerId, containerSettingsKey, displayStatus } from './devcontainer.js';
 
 export type { EditorAttachment, EditorFlavour } from './editor-session.js';
+export type { CloseWindowPlan, EditorWindow } from './editor-window.js';
+export {
+  closeWindowRefusal,
+  devContainerWindowNeedle,
+  isDevContainerWindowTitle,
+  planWindowClose,
+} from './editor-window.js';
 export {
   attachedEditorsIn,
   classifyEditorTopFailure,

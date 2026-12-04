@@ -1,6 +1,5 @@
 import { Advisories } from '../components/Advisories.js';
 import { DockerUnavailable } from '../components/DockerUnavailable.js';
-import { UnbuiltProjects } from '../components/UnbuiltProjects.js';
 import type { AppViewModel } from '../viewmodels/index.js';
 import { ContainerList } from './ContainerList.js';
 import { NoContainers } from './NoContainers.js';
@@ -20,18 +19,7 @@ interface Props {
  * the ACTIVE ones, with a Hide button that moves a card to the other screen.
  */
 export function ContainersView({ vm }: Props) {
-  const {
-    theme,
-    editors,
-    terminals,
-    discovery,
-    projects,
-    activity,
-    git,
-    branches,
-    advisories,
-    now,
-  } = vm;
+  const { theme, editors, terminals, discovery, activity, git, branches, advisories, now } = vm;
 
   return (
     <>
@@ -59,8 +47,9 @@ export function ContainersView({ vm }: Props) {
         discovery.containers.length === 0 && <NoContainers message={discovery.emptyMessage} />}
 
       <ContainerList
-        groups={discovery.groups}
+        sections={discovery.sections}
         layout={theme.view.layout}
+        buttons={theme.view.buttons}
         editorId={editors.editorId}
         editorName={editors.editorName}
         editorAvailable={editors.editorAvailable}
@@ -82,25 +71,13 @@ export function ContainersView({ vm }: Props) {
         onStop={discovery.stop}
         onKill={discovery.kill}
         onRebuild={discovery.rebuild}
+        onRemove={discovery.remove}
+        onCloseWindow={discovery.closeWindow}
         onOpen={discovery.open}
         onOpenTerminal={discovery.openTerminal}
         onStartupCommandChange={terminals.setStartupCommand}
         onStartAll={discovery.startAll}
         onStopAll={discovery.stopAll}
-      />
-
-      {/*
-       * Below the built containers, because a container you can open right now
-       * outranks a folder you would have to build first — but on the same
-       * screen, since the whole point is that "no dev containers found" is not
-       * the end of the story.
-       */}
-      <UnbuiltProjects
-        projects={projects}
-        editorName={editors.editorName}
-        editorAvailable={editors.editorAvailable}
-        buildGate={discovery.buildGate}
-        now={now}
       />
     </>
   );

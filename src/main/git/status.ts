@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { GitStatus } from '../../models/index.js';
 import { parseGitDirPointer, parseGitHead } from '../../models/index.js';
@@ -108,7 +108,30 @@ export async function readGitStatus(folder: string): Promise<GitStatus> {
  * both are absent is the ordinary state of every level but the last, so it
  * walks on rather than reporting anything.
  */
+/**
+ * Is the workspace folder itself gone?
+ *
+ * Only the two codes that mean "there is nothing at that path". EACCES, EIO, a
+ * timeout and anything else fall through to the ordinary read, which reports
+ * them as `unknown`, the card offers to remove the container on `missing`,
+ * and an unreadable folder is not a deleted one.
+ */
+async function folderIsMissing(folder: string): Promise<boolean> {
+  try {
+    await stat(folder);
+    return false;
+  } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String(error.code)
+        : undefined;
+    return code === 'ENOENT' || code === 'ENOTDIR';
+  }
+}
+
 async function readCheckout(folder: string): Promise<GitStatus> {
+  if (await folderIsMissing(folder)) return { kind: 'missing' };
+
   let current = folder;
 
   for (let level = 0; level <= MAX_PARENTS; level += 1) {

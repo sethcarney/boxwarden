@@ -24,18 +24,29 @@ export type LayoutMode = (typeof LAYOUT_MODES)[number];
 export const THEMES = ['dark', 'light', 'auto'] as const;
 export type Theme = (typeof THEMES)[number];
 
+/**
+ * Whether the card's action buttons carry words or icons.
+ *
+ * A preference rather than a decision made for everyone: words are readable
+ * on day one and wide for ever after, icons are the reverse. Either way the
+ * button's accessible name and tooltip are the words, see `ActionLabel`.
+ */
+export const BUTTON_STYLES = ['words', 'icons'] as const;
+export type ButtonStyle = (typeof BUTTON_STYLES)[number];
+
 export interface ViewPreferences {
   readonly layout: LayoutMode;
   readonly theme: Theme;
+  readonly buttons: ButtonStyle;
 }
 
 /**
- * Grid, not list: a dev container card carries a name, two paths and three
- * buttons, and one per row leaves two thirds of a normal window empty. Theme
- * stays `dark` rather than `auto` so an existing install looks the way it did
- * yesterday — following the OS is opt-in, one control away.
+ * Grid, because it fits the most cards. The theme follows the OS: the app has
+ * a light and a dark palette of equal standing, and the one a new install
+ * should open in is whichever the rest of the desktop is in. An existing
+ * install keeps whatever it stored.
  */
-export const DEFAULT_VIEW: ViewPreferences = { layout: 'grid', theme: 'dark' };
+export const DEFAULT_VIEW: ViewPreferences = { layout: 'grid', theme: 'auto', buttons: 'words' };
 
 const STORAGE_KEY = 'boxwarden.view';
 
@@ -53,6 +64,7 @@ export function parseView(raw: unknown): ViewPreferences {
   return {
     layout: parseMember(LAYOUT_MODES, record['layout'], DEFAULT_VIEW.layout),
     theme: parseMember(THEMES, record['theme'], DEFAULT_VIEW.theme),
+    buttons: parseMember(BUTTON_STYLES, record['buttons'], DEFAULT_VIEW.buttons),
   };
 }
 

@@ -7,14 +7,15 @@ import type {
 } from '../../models/index.js';
 import { ComposeGroup } from '../components/ComposeGroup.js';
 import { ContainerCard } from '../components/ContainerCard.js';
-import type { ContainerGroup } from '../grouping.js';
+import type { ContainerGroup, ContainerSection } from '../grouping.js';
 import type { BranchMenuBinding, BuildGate } from '../presenters.js';
 import type { LifecycleVerb } from '../viewmodels/useDiscovery.js';
-import type { LayoutMode } from '../view.js';
+import type { ButtonStyle, LayoutMode } from '../view.js';
 
 interface Props {
-  readonly groups: readonly ContainerGroup[];
+  readonly sections: readonly ContainerSection[];
   readonly layout: LayoutMode;
+  readonly buttons: ButtonStyle;
   readonly editorId: EditorId;
   readonly editorName: string;
   readonly editorAvailable: boolean;
@@ -47,6 +48,8 @@ interface Props {
   readonly onStop: (container: DevContainer) => void;
   readonly onKill: (container: DevContainer) => void;
   readonly onRebuild: (container: DevContainer) => void;
+  readonly onRemove: (container: DevContainer) => void;
+  readonly onCloseWindow: (container: DevContainer) => void;
   readonly onOpen: (container: DevContainer) => void;
   readonly onOpenTerminal: (container: DevContainer) => void;
   readonly onStartupCommandChange: (container: DevContainer, command: string) => void;
@@ -62,8 +65,9 @@ interface Props {
  * markup would mean three places to fix every time a card gains a field.
  */
 export function ContainerList({
-  groups,
+  sections,
   layout,
+  buttons,
   editorId,
   editorName,
   editorAvailable,
@@ -85,13 +89,15 @@ export function ContainerList({
   onStop,
   onKill,
   onRebuild,
+  onRemove,
+  onCloseWindow,
   onOpen,
   onOpenTerminal,
   onStartupCommandChange,
   onStartAll,
   onStopAll,
 }: Props) {
-  if (groups.length === 0) return null;
+  if (sections.length === 0) return null;
 
   const card = (container: DevContainer) => (
     <ContainerCard
@@ -109,6 +115,7 @@ export function ContainerList({
       // Rows mode is one line per container, and "Open in VS Code Insiders"
       // does not fit on it. The full label stays as the button's title.
       dense={layout === 'rows'}
+      buttons={buttons}
       claude={claudeFor(container.id)}
       editor={editorFor(container.id)}
       git={gitFor(container.id)}
@@ -118,6 +125,8 @@ export function ContainerList({
       onStop={onStop}
       onKill={onKill}
       onRebuild={onRebuild}
+      onRemove={onRemove}
+      onCloseWindow={onCloseWindow}
       onOpen={onOpen}
       onOpenTerminal={onOpenTerminal}
       onStartupCommandChange={onStartupCommandChange}
@@ -125,25 +134,35 @@ export function ContainerList({
   );
 
   return (
-    <div className="list" data-layout={layout}>
-      {groups.map((group) => {
-        if (group.kind === 'single') return card(group.container);
+    <>
+      {sections.map((section) => (
+        <section key={section.key} className="list-section" aria-label={section.label}>
+          <h2 className="section-head">
+            {section.label}
+            <span className="section-count">{section.count}</span>
+          </h2>
+          <div className="list" data-layout={layout}>
+            {section.groups.map((group) => {
+              if (group.kind === 'single') return card(group.container);
 
-        return (
-          <ComposeGroup
-            key={group.key}
-            project={group.project}
-            containers={group.containers}
-            busy={isGroupBusy(group)}
-            claude={claudeForAll(group.containers)}
-            editors={editorsForAll(group.containers)}
-            onStartAll={onStartAll}
-            onStopAll={onStopAll}
-          >
-            {group.containers.map(card)}
-          </ComposeGroup>
-        );
-      })}
-    </div>
+              return (
+                <ComposeGroup
+                  key={group.key}
+                  project={group.project}
+                  containers={group.containers}
+                  busy={isGroupBusy(group)}
+                  claude={claudeForAll(group.containers)}
+                  editors={editorsForAll(group.containers)}
+                  onStartAll={onStartAll}
+                  onStopAll={onStopAll}
+                >
+                  {group.containers.map(card)}
+                </ComposeGroup>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+    </>
   );
 }

@@ -91,6 +91,25 @@ paths on the main side of the bridge:
 - `scanProjects` reads directory names and the `name` field of each config. It
   reports what it could not read, and never sends file contents to the renderer.
 
+### Removing a container, and closing a window
+
+Two verbs that act outside the app, and both take a container id and nothing
+else.
+
+- `remove` deletes a container. The main process looks the id up in its own
+  last scan and refuses one that is running or paused, whatever the renderer
+  believed. The renderer puts a confirmation in front of it, and that
+  confirmation is a courtesy to the user, not the check.
+- `closeEditorWindow` runs a helper (`powershell`, `osascript` or `wmctrl`) to
+  list the desktop's windows and ask one to close. The title it searches for is
+  built in the main process from its own copy of the container, and the window
+  id it closes is one its own listing returned moments earlier. Both are passed
+  as environment variables beside a constant script, never interpolated into
+  it, and the spawn is an argv with no shell. A workspace name comes from a
+  container label, so it is attacker-influenced data and is treated as such.
+  It closes only on exactly one matching window, and a close request is all it
+  sends: no process is killed.
+
 ### Reading a container's processes uses `top`, never `exec`
 
 `claudeStatus` answers "is a Claude Code session running in here" from

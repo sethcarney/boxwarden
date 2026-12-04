@@ -3,6 +3,9 @@ import type { BranchListing, ClaudeStatus, EngineId } from '../models/index.js';
 import { devContainer, unresolvedContainer } from './test-fixtures.js';
 import {
   branchChip,
+  closeWindowAction,
+  folderMissing,
+  removeAction,
   branchMenu,
   claudeBadge,
   editorAction,
@@ -107,8 +110,8 @@ describe('openBlockedReason', () => {
   });
 
   it('blames the machine when the editor is missing, and names it', () => {
-    expect(openBlockedReason(devContainer(), false, 'Cursor')).toBe(
-      'Cursor was not found on this machine.',
+    expect(openBlockedReason(devContainer(), false, 'VS Code Insiders')).toBe(
+      'VS Code Insiders was not found on this machine.',
     );
   });
 });
@@ -476,9 +479,9 @@ describe('stopWarning and the editor', () => {
   });
 
   it('names every attached editor', () => {
-    expect(stopWarning([], [{ kind: 'attached', editors: ['cursor', 'vscode'] }])).toContain(
-      'Cursor and VS Code',
-    );
+    expect(
+      stopWarning([], [{ kind: 'attached', editors: ['vscode-insiders', 'vscode'] }]),
+    ).toContain('VS Code Insiders and VS Code');
   });
 
   it('carries both warnings at once, since Stop does both things', () => {
@@ -526,11 +529,11 @@ describe('editorBadge', () => {
    * some editor".
    */
   it('carries every attached flavour, and its name, for the rows layout', () => {
-    const badge = editorBadge({ kind: 'attached', editors: ['vscode', 'cursor'] });
-    expect(badge?.editors).toEqual(['vscode', 'cursor']);
+    const badge = editorBadge({ kind: 'attached', editors: ['vscode', 'vscode-insiders'] });
+    expect(badge?.editors).toEqual(['vscode', 'vscode-insiders']);
     // The names stay in the text the badge renders and announces — the marks
     // carry no <title> of their own, see EditorGlyph.
-    expect(badge?.label).toBe('VS Code, Cursor');
+    expect(badge?.label).toBe('VS Code, VS Code Insiders');
   });
 
   /**
@@ -588,15 +591,15 @@ describe('editorAction', () => {
 
   it('names the attached editor, which need not be the chosen one', () => {
     // The badge reports what is running in the container; the button spawns
-    // the editor the user picked in the header. A Cursor server left running
-    // in a container is exactly when saying "the Cursor window" matters.
+    // the editor the user picked in the header. An Insiders server left running
+    // in a container is exactly when saying "the Insiders window" matters.
     const action = editorAction(
-      { kind: 'attached', editors: ['cursor'] },
+      { kind: 'attached', editors: ['vscode-insiders'] },
       'VS Code',
       undefined,
       false,
     );
-    expect(action.title).toContain('Cursor');
+    expect(action.title).toContain('VS Code Insiders');
   });
 
   it('shortens the label for the rows layout, keeping the full text in the title', () => {
@@ -950,5 +953,54 @@ describe('branchMenu', () => {
     expect(view.kind).toBe('unavailable');
     if (view.kind !== 'unavailable') return;
     expect(view.reason).toContain('no local branches');
+  });
+
+  describe('folderMissing', () => {
+    it('speaks only for a folder that is gone', () => {
+      expect(folderMissing({ kind: 'missing' })?.chip).toBe('Folder not found');
+      expect(folderMissing({ kind: 'none' })).toBeUndefined();
+      expect(folderMissing({ kind: 'unknown', reason: 'timed out' })).toBeUndefined();
+      expect(folderMissing(undefined)).toBeUndefined();
+    });
+
+    it('draws no branch chip for a folder that is gone', () => {
+      expect(branchChip({ kind: 'missing' })).toBeUndefined();
+    });
+  });
+
+  describe('removeAction', () => {
+    it('is disabled on a running container, with the reason as its title', () => {
+      const action = removeAction(devContainer());
+      expect(action.disabledReason).toContain('Stop this container first');
+      expect(action.title).toBe(action.disabledReason);
+    });
+
+    it('is offered on a stopped one and says what survives', () => {
+      const action = removeAction(
+        devContainer({
+          runtime: { state: 'exited', exitCode: 0, finishedAt: new Date('2026-08-01T11:00:00Z') },
+        }),
+      );
+      expect(action.disabledReason).toBeUndefined();
+      expect(action.title).toContain('named volumes are kept');
+    });
+
+    it('names the container in the confirmation', () => {
+      const container = devContainer();
+      expect(removeAction(container).confirm).toContain(container.name);
+    });
+  });
+
+  describe('closeWindowAction', () => {
+    it('is offered whenever the workspace folder is known', () => {
+      expect(closeWindowAction(devContainer()).disabledReason).toBeUndefined();
+    });
+
+    /** The title match needs the folder name; without it any window could match. */
+    it('is disabled with the reason when the container records no workspace folder', () => {
+      const { workspaceFolder: _dropped, ...rest } = devContainer();
+      const action = closeWindowAction(rest);
+      expect(action.disabledReason).toContain('cannot be told apart');
+    });
   });
 });
