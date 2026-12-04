@@ -77,6 +77,28 @@ download, and a SHA there resolves to nothing. That is documented upstream and
 the comment in `release.yml` says so, because it looks exactly like the mistake
 the rest of this file is about.
 
+### Dependency overrides
+
+`package.json` carries three `overrides`, and each one is HELD, not permanent.
+They exist because Scorecard's **Vulnerabilities** check reads `bun.lock`, and
+electron-builder pins ranges whose every release has an open advisory:
+
+| Override                                  | Why                                                       | Delete when                                  |
+| ----------------------------------------- | --------------------------------------------------------- | -------------------------------------------- |
+| `tar` to `^8.1.2`                         | `app-builder-lib` and `node-gyp` ask for `^7`, all flawed | both depend on `tar@^8` themselves           |
+| `app-builder-lib` > `minimatch` `^11`     | it asks for `^10`, flawed below 11.0.8                    | `app-builder-lib` depends on `minimatch@^11` |
+| `@electron/universal` > `minimatch` `^11` | it asks for `^9`, same advisories                         | `@electron/universal` does the same          |
+
+The `minimatch` overrides are scoped to those two packages on purpose. A global
+one would also replace the 3.x and 5.x copies under `@electron/asar`, `glob` and
+`filelist`, which are not affected and call an API that 11 no longer has.
+
+All three are build-time only: nothing here ships in `app.asar`. They cross a
+major version under electron-builder, so **after touching them, run
+`bun run dist:linux -- --publish never`**, not just `bun run check`. `tar@8`
+needs Node 22 or newer on the machine that builds. `bun audit` is the local
+equivalent of the Scorecard check.
+
 ## GitHub-side setup
 
 None of this is in the repository, and most of it cannot be. Work through it
