@@ -17,11 +17,17 @@ unblocks the most.
   CLI (`devcontainer up`, with `--remove-existing-container` for Rebuild),
   gated on a third environment probe for the `devcontainer` binary and refused
   with the reason where it cannot work (WSL workspaces, missing CLI).
-- Open in VS Code / Insiders / Cursor / Windsurf via `vscode-remote://`, with a
-  **Copy URI** fallback when launching fails.
+- Open in VS Code or VS Code Insiders via `vscode-remote://`, with a
+  **Copy URI** fallback when launching fails. Cursor and Windsurf were
+  supported and have been removed; see item 1.
+- **A missing workspace folder is flagged** on its card, and the container can
+  be **removed** from there, behind a confirmation. Running containers are
+  refused.
+- **Close VS Code window** in each card's menu: a close request to the window
+  whose title matches the workspace, on Windows, macOS and Linux.
 - **Open a terminal** in a running container, via `docker exec -it` in the
   user's own emulator, with a **Copy command** fallback. Twelve emulators
-  across macOS, Linux and Windows, selected from the footer.
+  across macOS, Linux and Windows, selected on the Preferences screen.
 - A per-container **startup command**, run inside the container before the
   interactive shell. Persisted in `preferences.json` under the host folder, so a
   rebuild does not lose it.
@@ -78,8 +84,7 @@ things this document spent its first several revisions listing as unproven:
   not, on any of the three, the Windows drive-letter case included — so
   `authorityFor` stays as it is, and the test in `uri.test.ts` that pins it now
   records observed behaviour rather than an assumption.
-- Editor binary resolution, and the Cursor and Windsurf forks against real
-  installs.
+- Editor binary resolution against real installs.
 - `docker exec` landing an interactive shell in the container, as the container's
   `remoteUser` and in its workspace folder, with the startup command running
   first — in real emulators on all three platforms, `wt.exe` and the AppleScript
@@ -108,11 +113,19 @@ things this document spent its first several revisions listing as unproven:
   files belong to the Linux user rather than to the Windows account.
   `gitInvocation` routes a WSL workspace through the distro's own git instead.
 
-- **Cursor's `dev-container` authority end to end.** Cursor resolves it — a real
-  install gets past the URI and into container setup, which is what proves the
-  spec is right. What has not been seen through is a completed attach; the run
-  that got that far stopped on the machine's own `spawn podman ENOENT`, which is
-  Cursor's container CLI configuration and not this app's.
+- **Close VS Code window, on every platform.** Newer than the verification
+  pass above. The title matching and the plan are unit tested; the PowerShell,
+  JXA and `wmctrl` calls have not been run on a real desktop. Expect the macOS
+  path to need the Accessibility permission, and the Linux path to see nothing
+  on native Wayland.
+- **Remove against a real daemon.** Exercised against the fixture backend
+  only. It is `docker rm -v` through dockerode, refused for a running
+  container.
+- **The redesigned shell in a packaged build.** The sidebar, the Preferences
+  screen, the card menu and both themes were checked by rendering the built
+  renderer in Chromium against fixtures, not in Electron. The menu relies on
+  the Popover API and CSS anchor positioning, which need a current Chromium;
+  Electron's is expected to have both and that has not been confirmed.
 
 **Three further things remain unverified**, and all three are about trusting a
 build somebody else made rather than about the app working:
@@ -126,30 +139,21 @@ build somebody else made rather than about the app working:
 
 ---
 
-## 1. Delete the fork insurance, or keep it on purpose
+## 1. Editor forks, if one is ever wanted back
 
-`EditorTarget.remoteScheme` and `folderUriFlag` exist purely as insurance:
-every VS Code fork is _expected_ to use `vscode-remote` and `--folder-uri`, and
-Cursor and Windsurf now demonstrably do. So the fields are two levels of
-indirection carrying one value each.
+boxwarden supports VS Code and VS Code Insiders. Cursor and Windsurf were in
+the editor table and were removed, because neither could be proven out by the
+person who maintains this, and Cursor needed its own spelling of the
+`dev-container` authority (the hex of a JSON blob, not of the label), a second
+label, and a nested WSL authority to get as far as it did.
 
-The instruction this section used to give itself was **delete both if neither
-diverges**, and that condition is now met. It is still listed rather than done
-because deleting them is a small, deliberate change to a launch path that is
-currently working on three platforms, and it wants its own commit rather than a
-drive-by.
+`EditorTarget.remoteScheme` and `folderUriFlag` were kept. They carry one value
+each today, and they are where a fork's difference would go.
 
-**But do not read that as "the forks agree".** They do not, and the divergence
-was simply somewhere neither field was looking: the `dev-container` authority's
-SPEC. VS Code hex-encodes the `devcontainer.local_folder` label; Cursor
-hex-encodes a JSON blob naming the workspace and its `devcontainer.json`. That
-is what `EditorTarget.devContainerSpec` now carries, and it is a field added
-because a fork demonstrably diverges rather than in case one might — which is
-the opposite of the two above and the reason it should outlive them.
-
-The lesson worth keeping when these two are deleted: the insurance was bought
-against the wrong risk. A fork changing the scheme or the flag would have
-failed loudly; changing the spec fails SILENTLY, because an authority the
+Bringing a fork back means a row in `src/main/editor/targets.ts` **and** a
+completed reattach on a real install. The lesson from the first attempt is
+worth keeping: a fork that changes the scheme or the flag fails loudly, and one
+that changes the authority's spec fails SILENTLY, because an authority the
 editor cannot resolve just opens a default window.
 
 ## 2. WSL host paths — strategies 2 and 3
@@ -458,9 +462,8 @@ Items completed since the first MVP pass, kept for the record:
   [What has been verified](#what-has-been-verified). The load-bearing result is
   the negative one — VS Code does **not** normalise the host path before
   hex-encoding it, so the raw label rule holds and `authorityFor` stays as it is.
-- ~~Verify the forks~~ — Cursor and Windsurf both reattach through
-  `vscode-remote` and `--folder-uri`, so neither diverges. What is left is the
-  cleanup that follows, which is item 1 above.
+- ~~Verify the forks~~. Superseded: Cursor and Windsurf were removed rather
+  than carried unproven. See item 1 above.
 - ~~Packaging~~ — electron-builder, four targets, an icon, and installers
   installed and run on all three platforms. What remains of that item is
   signing, notarisation and arm64, which is why it still has a section above.

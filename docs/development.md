@@ -145,7 +145,7 @@ is what `bun run dev`, `start` and `dist` need — see the note above about
 BOXWARDEN_FAKE_DOCKER=1 bun run dev
 ```
 
-This swaps `DockerodeBackend` for `FakeDockerBackend`, which serves six fixture
+This swaps `DockerodeBackend` for `FakeDockerBackend`, which serves eight fixture
 containers through the **real** `mapContainer`. The fixtures deliberately cover
 the cases least likely to exist on your own machine and most likely to render
 badly:
@@ -158,6 +158,7 @@ badly:
 | `reporting-tool` | Windows host path, no `WorkingDir` → `/workspaces/<basename>` fallback          |
 | `legacy-thing`   | Unparseable label → degraded row, exit code 137                                 |
 | `infra-scripts`  | Paused, WSL UNC path                                                            |
+| `old-prototype`  | Exited, and its folder reads as missing: the Folder not found card, and Remove  |
 
 `webapp`'s fixture carries decoy environment variables — a `DATABASE_URL`, a
 `NODE_ENV` — beside its `SSH_AUTH_SOCK`. They are as much the point of that
@@ -237,7 +238,7 @@ now" and "Stop checking" work, in memory, for as long as the window is open.
 Like the Docker fake, it logs a loud warning: a fabricated update that somebody
 believes is real sends them looking for a download that does not exist.
 
-Without it, `bun run dev` reports `development build` in the footer and makes no
+Without it, `bun run dev` reports `development build` in the sidebar and makes no
 request — there is nothing to compare a development build against, and nothing to
 advise.
 

@@ -11,14 +11,15 @@ import { hasNoProcessTable, readCommandLines } from './claude.js';
  * move is to work out which window belonged to which container and close it by
  * hand, which is a puzzle they did not have before they clicked Stop.
  *
- * boxwarden cannot close that window — see the note at the bottom — so it does
- * the next thing, which is the same thing it does for a Claude Code session:
- * say so on the Stop button, and let the click be an informed one.
+ * Stop itself does not close that window, so it does the same thing it does
+ * for a Claude Code session: say so on the Stop button, and let the click be
+ * an informed one. Closing the window is a separate action, see
+ * `editor-window.ts`.
  *
  * ## What is actually detected
  *
- * The editor's SERVER, running inside the container. VS Code, Cursor and
- * Windsurf all install one under `~/.<flavour>-server/bin/<commit>/` and run it
+ * The editor's SERVER, running inside the container. VS Code and its forks
+ * all install one under `~/.<flavour>-server/bin/<commit>/` and run it
  * with node; every extension host and pty host beneath it carries the same path.
  * Read out of the process table this app already fetches for `parseClaudeProcesses`
  * — one `top` per live container, not two.
@@ -30,17 +31,19 @@ import { hasNoProcessTable, readCommandLines } from './claude.js';
  * costs a moment's thought, and failing to warn about one that is open costs
  * the work in it. The wording says "attached", not "open", for that reason.
  *
- * ## Why not just close the window
+ * ## Why Stop does not close the window for you
  *
- * There is no supported way. The `code` CLI can open windows and install
- * extensions; it cannot enumerate or close them, and VS Code exposes no local
- * endpoint for it. What is left is finding the host process and killing it,
- * which would take unsaved editor buffers with it — a data-loss risk this app
- * has no business taking on a button labelled Stop.
+ * There is no supported way to do it exactly. The `code` CLI can open windows
+ * and install extensions; it cannot enumerate or close them, and VS Code
+ * exposes no local endpoint for it. Killing the host process would take
+ * unsaved editor buffers with it, a data-loss risk this app has no business
+ * taking on a button labelled Stop. What exists instead is a title-matched
+ * close REQUEST, offered as its own menu item so it is always a deliberate
+ * click: see `models/editor-window.ts`.
  */
 
 /** Which editor left its server behind. `unknown` is a server we did not recognise. */
-export type EditorFlavour = 'vscode' | 'vscode-insiders' | 'cursor' | 'windsurf' | 'unknown';
+export type EditorFlavour = 'vscode' | 'vscode-insiders' | 'unknown';
 
 export type EditorAttachment =
   /** Container is not running; there is no process table to read. */
@@ -66,8 +69,12 @@ export type EditorAttachment =
 const SERVER_DIRECTORIES: readonly (readonly [EditorFlavour, string])[] = [
   ['vscode-insiders', '/.vscode-server-insiders/'],
   ['vscode', '/.vscode-server/'],
-  ['cursor', '/.cursor-server/'],
-  ['windsurf', '/.windsurf-server/'],
+  // boxwarden no longer LAUNCHES these two, but it still notices them. The
+  // badge guards Stop, and a window somebody attached by hand is stranded by a
+  // stop just the same, so they are reported as "an editor", without a name
+  // or a mark the app would then have to keep current.
+  ['unknown', '/.cursor-server/'],
+  ['unknown', '/.windsurf-server/'],
 ];
 
 /** Every flavour whose server appears in a command line. */
@@ -118,8 +125,6 @@ export function classifyEditorTopFailure(message: string): EditorAttachment {
 const DISPLAY_NAMES: Readonly<Record<EditorFlavour, string>> = {
   vscode: 'VS Code',
   'vscode-insiders': 'VS Code Insiders',
-  cursor: 'Cursor',
-  windsurf: 'Windsurf',
   unknown: 'An editor',
 };
 

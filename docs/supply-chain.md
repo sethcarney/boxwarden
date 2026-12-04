@@ -246,13 +246,15 @@ sets of icons drawn in the renderer, because one of them carries a licence
 obligation rather than only a courtesy.
 
 Both arrive through `react-icons` (MIT), are inlined into the renderer bundle
-by Vite, and are drawn by `src/renderer/components/EditorGlyph.tsx` and
+by Vite, and are drawn by `src/renderer/components/EditorGlyph.tsx`,
+`ActionLabel.tsx` and
 `ClaudeGlyph.tsx`.
 
-| Mark                                          | Set                                                              | Licence                                                                              |
-| --------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| VS Code, VS Code Insiders, the generic window | [VS Code codicons](https://github.com/microsoft/vscode-codicons) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) — **attribution required** |
-| Cursor, Windsurf, Claude                      | [Simple Icons](https://simpleicons.org/)                         | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)                        |
+| Mark                                                                                        | Set                                                              | Licence                                                                             |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| VS Code, VS Code Insiders, the generic window                                               | [VS Code codicons](https://github.com/microsoft/vscode-codicons) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), **attribution required** |
+| The card action icons (open, focus, terminal, start, stop, force stop, remove, more, close) | [VS Code codicons](https://github.com/microsoft/vscode-codicons) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), **attribution required** |
+| Claude                                                                                      | [Simple Icons](https://simpleicons.org/)                         | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)                       |
 
 The codicons row is the one that obliges anything: CC BY 4.0 requires
 attribution wherever the work is redistributed, and boxwarden redistributes

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { asContainerId } from '../../models/index.js';
 import type { DevContainer, EngineId } from '../../models/index.js';
 import type { ActionResult } from '../../shared/ipc.js';
 import { devContainer } from '../test-fixtures.js';
@@ -487,6 +488,86 @@ describe('useDiscovery', () => {
       } finally {
         restore();
       }
+    });
+  });
+
+  it('removes through its own verb, says so, and re-reads', async () => {
+    const api = fakeApi({ snapshot: snapshot({ containers: [stopped] }) });
+    const notices = stubNotices();
+    const { result } = renderHook(() => useDiscovery(api, notices, 'vscode', 'gnome-terminal'));
+    await waitFor(() => {
+      expect(result.current.containers).toHaveLength(1);
+    });
+
+    act(() => {
+      result.current.remove(stopped);
+    });
+    await waitFor(() => {
+      expect(notices.showInfo).toHaveBeenCalledWith(`Removed ${stopped.name}.`);
+    });
+    expect(api.remove).toHaveBeenCalledWith(stopped.id);
+    await waitFor(() => {
+      expect(result.current.isBusy(stopped.id)).toBe(false);
+    });
+    expect(api.discover.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('reports a refused remove instead of announcing one', async () => {
+    const api = fakeApi({ snapshot: snapshot({ containers: [running] }) });
+    api.remove.mockResolvedValue({ ok: false, message: 'Stop it first.' });
+    const notices = stubNotices();
+    const { result } = renderHook(() => useDiscovery(api, notices, 'vscode', 'gnome-terminal'));
+    await waitFor(() => {
+      expect(result.current.containers).toHaveLength(1);
+    });
+
+    act(() => {
+      result.current.remove(running);
+    });
+    await waitFor(() => {
+      expect(notices.showError).toHaveBeenCalledWith('Stop it first.');
+    });
+    expect(notices.showInfo).not.toHaveBeenCalled();
+  });
+
+  it('asks to close the editor window by container id, and claims the verb', async () => {
+    const api = fakeApi({ snapshot: snapshot({ containers: [running] }) });
+    const gate = deferred<ActionResult>();
+    api.closeEditorWindow.mockReturnValue(gate.promise);
+    const notices = stubNotices();
+    const { result } = renderHook(() => useDiscovery(api, notices, 'vscode', 'gnome-terminal'));
+    await waitFor(() => {
+      expect(result.current.containers).toHaveLength(1);
+    });
+
+    act(() => {
+      result.current.closeWindow(running);
+    });
+    await waitFor(() => {
+      expect(result.current.busyVerb(running.id)).toBe('close-window');
+    });
+    expect(api.closeEditorWindow).toHaveBeenCalledWith(running.id);
+
+    await act(async () => {
+      gate.resolve({ ok: false, message: 'No VS Code window for webapp was found.' });
+      await gate.promise;
+    });
+    await waitFor(() => {
+      expect(notices.showError).toHaveBeenCalledWith('No VS Code window for webapp was found.');
+    });
+  });
+
+  it('files the list under Running and Stopped', async () => {
+    const other = devContainer({
+      id: asContainerId('b'.repeat(64)),
+      name: 'other',
+      runtime: { state: 'exited', exitCode: 0, finishedAt: new Date('2026-08-01T11:00:00Z') },
+    });
+    const api = fakeApi({ snapshot: snapshot({ containers: [running, other] }) });
+    const notices = stubNotices();
+    const { result } = renderHook(() => useDiscovery(api, notices, 'vscode', 'gnome-terminal'));
+    await waitFor(() => {
+      expect(result.current.sections.map((section) => section.key)).toEqual(['running', 'stopped']);
     });
   });
 });

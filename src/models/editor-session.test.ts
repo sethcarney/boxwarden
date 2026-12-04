@@ -40,7 +40,11 @@ describe('parseAttachedEditors', () => {
     expect(attachment).toEqual({ kind: 'attached', editors: ['vscode'] });
   });
 
-  it('tells the forks apart, and finds more than one at once', () => {
+  /**
+   * boxwarden launches VS Code only, but a window somebody attached by hand
+   * is stranded by a stop all the same. Noticed, and not named.
+   */
+  it('still notices a fork\u2019s server, without naming it', () => {
     const attachment = parseAttachedEditors(TITLES, [
       row(
         '412',
@@ -52,11 +56,7 @@ describe('parseAttachedEditors', () => {
       ),
     ]);
 
-    expect(attachment.kind).toBe('attached');
-    expect(attachment.kind === 'attached' && [...attachment.editors].sort()).toEqual([
-      'cursor',
-      'windsurf',
-    ]);
+    expect(attachment).toEqual({ kind: 'attached', editors: ['unknown'] });
   });
 
   /**
@@ -121,10 +121,10 @@ describe('attachedEditorsIn', () => {
       attachedEditorsIn([
         { kind: 'attached', editors: ['vscode'] },
         { kind: 'none' },
-        { kind: 'attached', editors: ['vscode', 'cursor'] },
+        { kind: 'attached', editors: ['vscode', 'vscode-insiders'] },
         undefined,
       ]),
-    ).toEqual(['vscode', 'cursor']);
+    ).toEqual(['vscode', 'vscode-insiders']);
   });
 
   it('counts nothing for statuses that are not an attachment', () => {
@@ -142,6 +142,6 @@ describe('editorDisplayName', () => {
   it('spells each flavour the way its vendor does', () => {
     expect(editorDisplayName('vscode')).toBe('VS Code');
     expect(editorDisplayName('vscode-insiders')).toBe('VS Code Insiders');
-    expect(editorDisplayName('cursor')).toBe('Cursor');
+    expect(editorDisplayName('unknown')).toBe('An editor');
   });
 });

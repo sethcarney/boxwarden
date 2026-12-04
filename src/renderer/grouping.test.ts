@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupContainers, groupMembers } from './grouping.js';
+import { groupContainers, groupMembers, sectionGroups } from './grouping.js';
 import { devContainer } from './test-fixtures.js';
 import { asContainerId } from '../models/index.js';
 import type { DevContainer } from '../models/index.js';
@@ -85,5 +85,38 @@ describe('groupContainers', () => {
 
   it('handles an empty list', () => {
     expect(groupContainers([])).toEqual([]);
+  });
+
+  describe('sectionGroups', () => {
+    const up = (runtime: DevContainer['runtime']) => runtime.state === 'running';
+    const exited = (name: string, project?: string): DevContainer => ({
+      ...named(name, project),
+      runtime: { state: 'exited', exitCode: 0, finishedAt: new Date('2026-08-01T11:00:00Z') },
+    });
+
+    it('splits the list under Running and Stopped, counting containers', () => {
+      const sections = sectionGroups(groupContainers([named('a'), exited('b'), exited('c')]), up);
+      expect(sections.map((s) => [s.key, s.count])).toEqual([
+        ['running', 1],
+        ['stopped', 2],
+      ]);
+    });
+
+    it('omits a section with nothing in it', () => {
+      const sections = sectionGroups(groupContainers([exited('a')]), up);
+      expect(sections.map((s) => s.key)).toEqual(['stopped']);
+      expect(sectionGroups([], up)).toEqual([]);
+    });
+
+    /** One frame, one heading: a half-up project is not split across two. */
+    it('keeps a compose project whole, under Running while any member is up', () => {
+      const sections = sectionGroups(
+        groupContainers([named('app', 'shop'), exited('db', 'shop')]),
+        up,
+      );
+      expect(sections).toHaveLength(1);
+      expect(sections[0]?.key).toBe('running');
+      expect(sections[0]?.count).toBe(2);
+    });
   });
 });

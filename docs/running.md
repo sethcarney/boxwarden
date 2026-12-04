@@ -20,7 +20,7 @@ knowing.
   `src/main/docker/endpoint.ts` for the order. Podman needs a little setup —
   [development.md](./development.md#podman-and-rootless-docker-hosts).
 - **Node 22 and Bun**, for the host path. The dev container provides both.
-- **VS Code** (or Insiders, Cursor, Windsurf) for anything involving an editor.
+- **VS Code** (or VS Code Insiders) for anything involving an editor.
 
 ---
 
@@ -139,7 +139,7 @@ way, the one you are editing in.
 No Docker, or Docker is broken, or you are working on the UI:
 
 ```bash
-bun run dev:fake     # BOXWARDEN_FAKE_DOCKER=1 — six fixture containers
+bun run dev:fake     # BOXWARDEN_FAKE_DOCKER=1, eight fixture containers
 ```
 
 The main process logs a loud warning when fixtures are on. A fake container list
@@ -260,13 +260,13 @@ notes carry the commands: `sha256sum -c sha256sums.txt` and `cosign verify-blob
 --bundle <file>.sigstore.json` with the certificate identity naming this
 repository's release workflow at that exact tag.
 
-Two controls, both in the footer line that names your version:
+Two controls, both on the sidebar line that names your version:
 
-- **Not now** on the banner hides it for that version. The footer still says the
-  update exists, and clicking the footer brings the banner back.
+- **Not now** on the banner hides it for that version. The sidebar still says the
+  update exists, and clicking that line brings the banner back.
 - **Stop checking for updates** turns the daily check off for good. It is the
   only outbound network request boxwarden makes, so if you would rather it made
-  none, that is the switch. The footer then reads `update checks off`, and
+  none, that is the switch. The line then reads `update checks off`, and
   clicking it turns them back on and looks straight away.
 
 The check is skipped entirely in a development build (`bun run dev`), where
@@ -291,20 +291,19 @@ boxwarden tried on the last scan — which is the place to look when one of two
 engines is missing from an otherwise working app. "Show all again" there puts
 everything back.
 
-| Symptom                                                      | What it means                                                                                                                                                                                                                                                                            |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "Can't reach a container engine", with a list of sockets     | Nothing answered. The panel names every socket tried and why each failed; the advice above it says what to install or start.                                                                                                                                                             |
-| Empty list, engine fine                                      | You have no dev containers, or none are labelled. Ordinary containers are deliberately not listed.                                                                                                                                                                                       |
-| Empty list, and the engine picker is set to one engine       | That is the selection doing its job. Switch it back to "All engines" — if the engine has stopped answering, an advisory says so.                                                                                                                                                         |
-| On Windows, a WSL distro's containers are missing            | Almost always socat, the relay boxwarden needs to reach into a distro. The advisory names the distro and the install command.                                                                                                                                                            |
-| Every editor shows "(not found)"                             | No editor CLI resolved. On macOS run "Shell Command: Install 'code' command in PATH"; see `src/main/editor/targets.ts` for what is probed.                                                                                                                                               |
-| Open works, but VS Code offers to build a **new** container  | The URI's host path does not match the label byte for byte. `bun run devcontainer:open -- --print` shows you what it should be.                                                                                                                                                          |
-| A greyed, dashed row                                         | That container's label could not be parsed. The row shows the raw label and the reason; it is kept rather than dropped on purpose.                                                                                                                                                       |
-| Cursor opens its **Agents** window instead of the editor     | A Cursor setting, not boxwarden. Recent versions open the Agents window on startup: **Cursor Settings → Agents → Open Agents Window on startup**, turned off.                                                                                                                            |
-| Cursor opens a window that never attaches                    | Cursor's `dev-container` authority is the hex of a JSON blob, not of a folder path like VS Code's; boxwarden builds the right one per editor. It also needs the `devcontainer.config_file` label, and refuses with a reason naming VS Code when a container carries only the folder one. |
-| Cursor: `spawn podman ENOENT` while setting up the container | Cursor got the URI right and is now running its own container CLI. It shells out to whatever its dockerPath setting names, and that name has to be resolvable on Cursor's PATH — an absolute path to `podman.exe` rather than a bare `podman`. Nothing to do with boxwarden.             |
-| Podman, and nothing appears                                  | [development.md](./development.md#podman-and-rootless-docker-hosts).                                                                                                                                                                                                                     |
-| A dev server started from the terminal is not on `localhost` | Port forwarding is the VS Code server's doing, not the shell's — see [roadmap.md](./roadmap.md#8-port-forwarding-and-why-the-terminal-cannot-provide-it). With a window attached it should forward anyway; if it does not, check `remote.autoForwardPortsSource` is still `process`.     |
+| Symptom                                                      | What it means                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Can't reach a container engine", with a list of sockets     | Nothing answered. The panel names every socket tried and why each failed; the advice above it says what to install or start.                                                                                                                                                        |
+| Empty list, engine fine                                      | You have no dev containers, or none are labelled. Ordinary containers are deliberately not listed.                                                                                                                                                                                  |
+| Empty list, and the engine picker is set to one engine       | That is the selection doing its job. Switch it back to "All engines", if the engine has stopped answering, an advisory says so.                                                                                                                                                     |
+| On Windows, a WSL distro's containers are missing            | Almost always socat, the relay boxwarden needs to reach into a distro. The advisory names the distro and the install command.                                                                                                                                                       |
+| Every editor shows "(not found)"                             | No editor CLI resolved. On macOS run "Shell Command: Install 'code' command in PATH"; see `src/main/editor/targets.ts` for what is probed.                                                                                                                                          |
+| Open works, but VS Code offers to build a **new** container  | The URI's host path does not match the label byte for byte. `bun run devcontainer:open -- --print` shows you what it should be.                                                                                                                                                     |
+| A greyed, dashed row                                         | That container's label could not be parsed. The row shows the raw label and the reason; it is kept rather than dropped on purpose.                                                                                                                                                  |
+| A card says **Folder not found**                             | The folder that container was built from is no longer on disk. If you deleted the project, use **Remove container** on the card; if the drive is just unplugged, reconnect it and Refresh.                                                                                          |
+| **Close VS Code window** says no window was found            | It matches on the window title, `<folder> [Dev Container…`. A customised `window.title`, or a native Wayland window on Linux, is not matched. On Linux it needs `wmctrl`; on macOS, the Accessibility permission.                                                                   |
+| Podman, and nothing appears                                  | [development.md](./development.md#podman-and-rootless-docker-hosts).                                                                                                                                                                                                                |
+| A dev server started from the terminal is not on `localhost` | Port forwarding is the VS Code server's doing, not the shell's, see [roadmap.md](./roadmap.md#8-port-forwarding-and-why-the-terminal-cannot-provide-it). With a window attached it should forward anyway; if it does not, check `remote.autoForwardPortsSource` is still `process`. |
 
 ### Choosing an engine
 

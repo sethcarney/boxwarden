@@ -102,6 +102,8 @@ export interface FakeApi extends BoxwardenApi {
   readonly stop: Mock<(id: ContainerId) => Promise<ActionResult>>;
   readonly kill: Mock<(id: ContainerId) => Promise<ActionResult>>;
   readonly rebuild: Mock<(id: ContainerId) => Promise<ActionResult>>;
+  readonly remove: Mock<(id: ContainerId) => Promise<ActionResult>>;
+  readonly closeEditorWindow: Mock<(id: ContainerId) => Promise<ActionResult>>;
   readonly buildProject: Mock<(id: ProjectId) => Promise<ActionResult>>;
   readonly listEditors: Mock<() => Promise<readonly EditorOption[]>>;
   openInEditor: Mock<(id: ContainerId, editorId: EditorId) => Promise<OpenInEditorResult>>;
@@ -218,6 +220,10 @@ export function fakeApi(options: FakeApiOptions = {}): FakeApi {
     stop: vi.fn<(id: ContainerId) => Promise<ActionResult>>(() => Promise.resolve({ ok: true })),
     kill: vi.fn<(id: ContainerId) => Promise<ActionResult>>(() => Promise.resolve({ ok: true })),
     rebuild: vi.fn<(id: ContainerId) => Promise<ActionResult>>(() => Promise.resolve({ ok: true })),
+    remove: vi.fn<(id: ContainerId) => Promise<ActionResult>>(() => Promise.resolve({ ok: true })),
+    closeEditorWindow: vi.fn<(id: ContainerId) => Promise<ActionResult>>(() =>
+      Promise.resolve({ ok: true }),
+    ),
     buildProject: vi.fn<(id: ProjectId) => Promise<ActionResult>>(() =>
       Promise.resolve({ ok: true }),
     ),

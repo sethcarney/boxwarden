@@ -10,12 +10,12 @@ import { discoveryStrategyLabel } from '../format.js';
  * that only says "found" or "not found" can be confidently wrong in a way
  * nobody can investigate.
  *
- * The report that prompted it: "Open in Cursor" launched something, and what
+ * The report that prompted it: an "Open in …" button launched something, and what
  * appeared was an empty window with no folder in it. From inside the app there
  * was no way to learn the one fact that separates the two explanations — WHICH
  * of two very different programs had been resolved. An editor ships a CLI
- * (`bin/cursor`, `cursor.cmd`) beside a GUI executable (`Cursor.exe`,
- * `Cursor.app`), and they do not handle `--folder-uri` identically; on Windows
+ * (`bin/code`, `code.cmd`) beside a GUI executable (`Code.exe`,
+ * `Visual Studio Code.app`), and they do not handle `--folder-uri` identically; on Windows
  * the resolver deliberately skips the `.cmd` shim because Node cannot spawn one
  * without a shell, so the GUI binary is what it lands on. A path here settles
  * in one glance what a bug report otherwise takes three messages to establish.

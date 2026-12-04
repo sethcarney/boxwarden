@@ -56,6 +56,21 @@ export type GitStatus =
   | { readonly kind: 'detached'; readonly commit: string; readonly tree?: WorkingTree }
   /** The folder exists and is not inside a git work tree. */
   | { readonly kind: 'none' }
+  /**
+   * The workspace folder itself is not on disk any more.
+   *
+   * Not a branch reading at all, and it lives here anyway because this is the
+   * one poll that looks at the host folder: a second verb, on a second timer,
+   * to `stat` the same path would double the traffic to learn one bit. It is
+   * what lets a card say "the repository this container was built from has
+   * been deleted", a container outlives its folder, so Docker keeps listing
+   * it and nothing else in the app can tell.
+   *
+   * Reported only for ENOENT/ENOTDIR on the folder. An unreadable folder, a
+   * timeout or a share that stopped answering is `unknown`: the card offers to
+   * REMOVE the container on this arm, and "we could not tell" must not.
+   */
+  | { readonly kind: 'missing' }
   /** We could not read it, or could not reach it. Never rendered as a branch. */
   | { readonly kind: 'unknown'; readonly reason: string };
 

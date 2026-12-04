@@ -478,6 +478,17 @@ export class DockerodeBackend implements DockerBackend {
     }
   }
 
+  /** See the note on the interface: unforced, anonymous volumes only. */
+  async remove(id: ContainerId): Promise<void> {
+    const docker = await this.#ownerOf(id);
+    try {
+      await docker.getContainer(id).remove({ v: true });
+    } finally {
+      // Either way the id-to-engine map is now wrong about this container.
+      this.#invalidate();
+    }
+  }
+
   /**
    * Synchronous and best-effort, unlike `#ownerOf`: a miss must not trigger a
    * re-list. The caller is building a command line, and the honest answer to
