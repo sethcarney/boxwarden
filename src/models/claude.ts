@@ -1,5 +1,10 @@
 /**
- * Whether a Claude Code session is running inside a container.
+ * Whether a coding agent's CLI is running inside a container: Claude Code,
+ * GitHub Copilot CLI, Codex or Gemini CLI.
+ *
+ * The file and its types are named for Claude because that was the first and
+ * for a long time the only agent detected. Every agent is found the same way,
+ * from the `AGENTS` table below, and a session says which one it is.
  *
  * The whole feature is derived from one read-only Docker call —
  * `GET /containers/{id}/top` — and everything in this file is the pure half of
@@ -83,7 +88,13 @@ export interface ClaudeCpuSample {
   readonly cpuSeconds: number;
 }
 
+/** Which agent a session belongs to. The order here is the order badges are drawn in. */
+export const AGENT_IDS = ['claude', 'copilot', 'codex', 'gemini'] as const;
+export type AgentId = (typeof AGENT_IDS)[number];
+
 export interface ClaudeSession {
+  /** Whose CLI this is. */
+  readonly agent: AgentId;
   readonly pid: number;
   /** The command line exactly as the engine reported it. */
   readonly command: string;
@@ -225,8 +236,57 @@ export function foldSessionActivity(reading: {
   return { kind: 'idle' };
 }
 
-/** The npm package path, which is what actually identifies the CLI. */
-const CLAUDE_CODE_PACKAGE = '@anthropic-ai/claude-code';
+/**
+ * How each agent's CLI shows up in a process table.
+ *
+ * Two ways, the same two for every agent, in order of confidence:
+ *
+ *   1. `packages`: an npm package path somewhere in the command line. These
+ *      CLIs mostly run as Node, so the process is named `node` and the script
+ *      path is what identifies it.
+ *   2. `executables`: the name of the program being run, for a wrapper script
+ *      on PATH or a native binary.
+ *
+ * A package is matched WITH its trailing slash where a longer package shares
+ * its prefix. `@github/copilot` is also the start of
+ * `@github/copilot-language-server`, which is an editor's completion backend
+ * and not somebody's agent session.
+ *
+ * **What this cannot see is an agent with no process of its own.** GitHub
+ * Copilot Chat inside VS Code runs in the editor's extension host, alongside
+ * every other extension, so `top` shows one `extensionHost` row whether a chat
+ * is mid-task or was never opened. That is reported as an attached editor and
+ * nothing more.
+ */
+interface AgentSignature {
+  readonly id: AgentId;
+  readonly name: string;
+  readonly packages: readonly string[];
+  readonly executables: readonly string[];
+}
+
+const AGENTS: readonly AgentSignature[] = [
+  {
+    id: 'claude',
+    name: 'Claude Code',
+    packages: ['@anthropic-ai/claude-code'],
+    executables: ['claude'],
+  },
+  {
+    id: 'copilot',
+    name: 'GitHub Copilot CLI',
+    packages: ['@github/copilot/'],
+    // `gh-copilot` is the older `gh copilot` extension's binary.
+    executables: ['copilot', 'gh-copilot'],
+  },
+  { id: 'codex', name: 'Codex', packages: ['@openai/codex/'], executables: ['codex'] },
+  { id: 'gemini', name: 'Gemini CLI', packages: ['@google/gemini-cli/'], executables: ['gemini'] },
+];
+
+/** The agent's full name, for a sentence. */
+export function agentName(id: AgentId): string {
+  return AGENTS.find((agent) => agent.id === id)?.name ?? id;
+}
 
 /**
  * Programs that run *another* program named in their arguments. Only for these
@@ -300,10 +360,27 @@ function executableTokens(tokens: readonly string[]): readonly string[] {
  * running in here, do not stop it".
  */
 export function looksLikeClaudeCode(command: string): boolean {
+  return agentOf(command) === 'claude';
+}
+
+/**
+ * Which agent's CLI a command line is, or undefined for anything else.
+ *
+ * The rule `looksLikeClaudeCode` documents, applied over the whole `AGENTS`
+ * table: a package path anywhere, or the executable's own name. Never a token
+ * that merely contains the word, for every agent and for the same reason.
+ */
+export function agentOf(command: string): AgentId | undefined {
   const tokens = command.trim().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return false;
-  if (tokens.some((token) => token.includes(CLAUDE_CODE_PACKAGE))) return true;
-  return executableTokens(tokens).some((token) => baseName(token) === 'claude');
+  if (tokens.length === 0) return undefined;
+
+  const byPackage = AGENTS.find((agent) =>
+    agent.packages.some((path) => tokens.some((token) => token.includes(path))),
+  );
+  if (byPackage !== undefined) return byPackage.id;
+
+  const names = executableTokens(tokens).map(baseName);
+  return AGENTS.find((agent) => agent.executables.some((name) => names.includes(name)))?.id;
 }
 
 /**
@@ -443,7 +520,8 @@ export function parseClaudeProcesses(
     readableRows += 1;
 
     const commandText = commandCell(row, command, titles.length);
-    if (commandText === undefined || !looksLikeClaudeCode(commandText)) continue;
+    const agent = commandText === undefined ? undefined : agentOf(commandText);
+    if (commandText === undefined || agent === undefined) continue;
 
     const pidText = row[pid];
     const pidValue = pidText === undefined ? Number.NaN : Number.parseInt(pidText, 10);
@@ -452,7 +530,7 @@ export function parseClaudeProcesses(
       // would be a lie: something IS running in there.
       return {
         kind: 'unknown',
-        reason: `Found a Claude Code process but could not read its PID from "${pidText ?? ''}".`,
+        reason: `Found a ${agentName(agent)} process but could not read its PID from "${pidText ?? ''}".`,
       };
     }
 
@@ -462,6 +540,7 @@ export function parseClaudeProcesses(
     const cpuSeconds = cpuText === undefined ? undefined : parseCpuTime(cpuText);
 
     sessions.push({
+      agent,
       pid: pidValue,
       command: commandText,
       activity: foldSessionActivity({

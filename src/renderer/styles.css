@@ -680,6 +680,18 @@ button.link {
   font-weight: 600;
 }
 
+/* Every agent but Claude takes the neutral palette. The orange is Claude's own
+   colour, and lending it to another product's mark would say something false.
+   Overriding the three variables keeps the running and working rules above as
+   the single place that decides how loud each state is. */
+.agent-copilot,
+.agent-codex,
+.agent-gemini {
+  --claude: var(--text);
+  --claude-border: var(--border);
+  --claude-bg: transparent;
+}
+
 /* "Could not tell" has to look different from "nothing running", which is the
    absence of a badge — not louder, just clearly uncertain. */
 .badge-claude-unknown {

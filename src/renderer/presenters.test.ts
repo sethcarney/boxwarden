@@ -7,7 +7,7 @@ import {
   folderMissing,
   removeAction,
   branchMenu,
-  claudeBadge,
+  agentBadges,
   editorAction,
   killAction,
   devcontainerBuildGate,
@@ -275,7 +275,64 @@ describe('branchChip', () => {
   });
 });
 
-describe('claudeBadge', () => {
+/** The first badge: every case below but the mixed one has a single agent. */
+const claudeBadge = (status: ClaudeStatus | undefined) => agentBadges(status)[0];
+
+describe('agentBadges', () => {
+  it('draws one badge per agent, in a fixed order, each counting only its own sessions', () => {
+    const session = (agent: 'claude' | 'copilot', pid: number, working = false) => ({
+      agent,
+      pid,
+      command: agent,
+      activity: working
+        ? ({ kind: 'working', signal: 'cpu' } as const)
+        : ({ kind: 'idle' } as const),
+    });
+    const badges = agentBadges({
+      kind: 'running',
+      sessions: [session('copilot', 20, true), session('claude', 10), session('claude', 11)],
+    });
+
+    expect(badges.map((badge) => [badge.agent, badge.label, badge.tone])).toEqual([
+      ['claude', 'Claude ×2', 'running'],
+      ['copilot', 'Copilot · working', 'working'],
+    ]);
+    expect(badges[1]?.title).toContain('GitHub Copilot CLI');
+    expect(badges[1]?.title).not.toContain('pid 10');
+  });
+
+  /** Codex has no mark, so in the rows layout its badge has to keep the word. */
+  it('keeps the word in the dense label for an agent that has no mark', () => {
+    const [badge] = agentBadges({
+      kind: 'running',
+      sessions: [{ agent: 'codex', pid: 5, command: 'codex', activity: { kind: 'idle' } }],
+    });
+    expect(badge?.denseLabel).toBe('Codex');
+  });
+
+  it('names the agents in the stop warning when they differ', () => {
+    const warning = stopWarning([
+      {
+        kind: 'running',
+        sessions: [
+          { agent: 'claude', pid: 1, command: 'claude', activity: { kind: 'idle' } },
+          { agent: 'copilot', pid: 2, command: 'copilot', activity: { kind: 'idle' } },
+        ],
+      },
+    ]);
+    expect(warning).toContain('2 agent sessions (Claude Code, GitHub Copilot CLI)');
+  });
+
+  it('names the one agent in the stop warning when there is only one', () => {
+    const warning = stopWarning([
+      {
+        kind: 'running',
+        sessions: [{ agent: 'copilot', pid: 2, command: 'copilot', activity: { kind: 'idle' } }],
+      },
+    ]);
+    expect(warning).toContain('A GitHub Copilot CLI session is running in here.');
+  });
+
   it('has no badge for a container with nothing running, or one not yet polled', () => {
     expect(claudeBadge({ kind: 'none' })).toBeUndefined();
     expect(claudeBadge({ kind: 'not-applicable' })).toBeUndefined();
@@ -286,7 +343,13 @@ describe('claudeBadge', () => {
     const badge = claudeBadge({
       kind: 'running',
       sessions: [
-        { pid: 412, command: 'claude', activity: { kind: 'idle' }, elapsed: '1h12m33.0s' },
+        {
+          agent: 'claude',
+          pid: 412,
+          command: 'claude',
+          activity: { kind: 'idle' },
+          elapsed: '1h12m33.0s',
+        },
       ],
     });
     expect(badge?.label).toBe('Claude');
@@ -299,8 +362,20 @@ describe('claudeBadge', () => {
     const badge = claudeBadge({
       kind: 'running',
       sessions: [
-        { pid: 412, command: 'claude', activity: { kind: 'idle' }, elapsed: '1h12m33.0s' },
-        { pid: 907, command: 'claude', activity: { kind: 'idle' }, elapsed: '4m8.0s' },
+        {
+          agent: 'claude',
+          pid: 412,
+          command: 'claude',
+          activity: { kind: 'idle' },
+          elapsed: '1h12m33.0s',
+        },
+        {
+          agent: 'claude',
+          pid: 907,
+          command: 'claude',
+          activity: { kind: 'idle' },
+          elapsed: '4m8.0s',
+        },
       ],
     });
     expect(badge?.label).toBe('Claude ×2');
@@ -321,21 +396,37 @@ describe('claudeBadge', () => {
     expect(
       claudeBadge({
         kind: 'running',
-        sessions: [{ pid: 1, command: 'claude', activity: { kind: 'idle' }, elapsed: '4m8.0s' }],
+        sessions: [
+          {
+            agent: 'claude',
+            pid: 1,
+            command: 'claude',
+            activity: { kind: 'idle' },
+            elapsed: '4m8.0s',
+          },
+        ],
       })?.title,
     ).toContain('up 4m8.0s');
 
     expect(
       claudeBadge({
         kind: 'running',
-        sessions: [{ pid: 1, command: 'claude', activity: { kind: 'idle' }, startTime: '10:31' }],
+        sessions: [
+          {
+            agent: 'claude',
+            pid: 1,
+            command: 'claude',
+            activity: { kind: 'idle' },
+            startTime: '10:31',
+          },
+        ],
       })?.title,
     ).toContain('since 10:31');
 
     expect(
       claudeBadge({
         kind: 'running',
-        sessions: [{ pid: 1, command: 'claude', activity: { kind: 'idle' } }],
+        sessions: [{ agent: 'claude', pid: 1, command: 'claude', activity: { kind: 'idle' } }],
       })?.title,
     ).toContain('uptime not reported');
   });
@@ -346,7 +437,7 @@ describe('claudeBadge', () => {
    */
   it('shows an uncertain badge, with the reason, when the check failed', () => {
     const badge = claudeBadge({ kind: 'unknown', reason: 'connect ENOENT /var/run/docker.sock' });
-    expect(badge?.label).toBe('Claude ?');
+    expect(badge?.label).toBe('Agent ?');
     expect(badge?.denseLabel).toBe('?');
     expect(badge?.tone).toBe('unknown');
     expect(badge?.title).toContain('connect ENOENT');
@@ -445,18 +536,24 @@ describe('stopWarning', () => {
   /** The compose case: "Stop all" reaches services whose cards nobody read. */
   it('aggregates across a group and pluralises', () => {
     const one: readonly (ClaudeStatus | undefined)[] = [
-      { kind: 'running', sessions: [{ pid: 1, command: 'claude', activity: { kind: 'idle' } }] },
+      {
+        kind: 'running',
+        sessions: [{ agent: 'claude', pid: 1, command: 'claude', activity: { kind: 'idle' } }],
+      },
       { kind: 'none' },
     ];
     expect(stopWarning(one)).toBe('A Claude Code session is running in here. Stopping ends it.');
 
     const several: readonly (ClaudeStatus | undefined)[] = [
-      { kind: 'running', sessions: [{ pid: 1, command: 'claude', activity: { kind: 'idle' } }] },
+      {
+        kind: 'running',
+        sessions: [{ agent: 'claude', pid: 1, command: 'claude', activity: { kind: 'idle' } }],
+      },
       {
         kind: 'running',
         sessions: [
-          { pid: 2, command: 'claude', activity: { kind: 'idle' } },
-          { pid: 3, command: 'claude', activity: { kind: 'idle' } },
+          { agent: 'claude', pid: 2, command: 'claude', activity: { kind: 'idle' } },
+          { agent: 'claude', pid: 3, command: 'claude', activity: { kind: 'idle' } },
         ],
       },
     ];
@@ -486,7 +583,12 @@ describe('stopWarning and the editor', () => {
 
   it('carries both warnings at once, since Stop does both things', () => {
     const warning = stopWarning(
-      [{ kind: 'running', sessions: [{ pid: 1, command: 'claude', activity: { kind: 'idle' } }] }],
+      [
+        {
+          kind: 'running',
+          sessions: [{ agent: 'claude', pid: 1, command: 'claude', activity: { kind: 'idle' } }],
+        },
+      ],
       [{ kind: 'attached', editors: ['vscode'] }],
     );
     expect(warning).toContain('Claude Code session');

@@ -406,7 +406,13 @@ describe('ContainerCard', () => {
         claude: {
           kind: 'running',
           sessions: [
-            { pid: 4242, command: 'claude', activity: { kind: 'idle' }, elapsed: '2m1.0s' },
+            {
+              agent: 'claude',
+              pid: 4242,
+              command: 'claude',
+              activity: { kind: 'idle' },
+              elapsed: '2m1.0s',
+            },
           ],
         },
       });
@@ -566,7 +572,13 @@ describe('ContainerCard', () => {
     const oneSession: ClaudeStatus = {
       kind: 'running',
       sessions: [
-        { pid: 412, command: 'claude', activity: { kind: 'idle' }, elapsed: '1h12m33.0s' },
+        {
+          agent: 'claude',
+          pid: 412,
+          command: 'claude',
+          activity: { kind: 'idle' },
+          elapsed: '1h12m33.0s',
+        },
       ],
     };
 
@@ -593,8 +605,20 @@ describe('ContainerCard', () => {
         claude: {
           kind: 'running',
           sessions: [
-            { pid: 412, command: 'claude', activity: { kind: 'idle' }, elapsed: '1h12m33.0s' },
-            { pid: 907, command: 'claude', activity: { kind: 'idle' }, elapsed: '4m8.0s' },
+            {
+              agent: 'claude',
+              pid: 412,
+              command: 'claude',
+              activity: { kind: 'idle' },
+              elapsed: '1h12m33.0s',
+            },
+            {
+              agent: 'claude',
+              pid: 907,
+              command: 'claude',
+              activity: { kind: 'idle' },
+              elapsed: '4m8.0s',
+            },
           ],
         },
       });
@@ -629,8 +653,20 @@ describe('ContainerCard', () => {
         claude: {
           kind: 'running',
           sessions: [
-            { pid: 412, command: 'claude', activity: { kind: 'idle' }, elapsed: '1h12m33.0s' },
-            { pid: 907, command: 'claude', activity: { kind: 'idle' }, elapsed: '4m8.0s' },
+            {
+              agent: 'claude',
+              pid: 412,
+              command: 'claude',
+              activity: { kind: 'idle' },
+              elapsed: '1h12m33.0s',
+            },
+            {
+              agent: 'claude',
+              pid: 907,
+              command: 'claude',
+              activity: { kind: 'idle' },
+              elapsed: '4m8.0s',
+            },
           ],
         },
       });
@@ -658,7 +694,7 @@ describe('ContainerCard', () => {
      */
     it('says so when the check could not be made', () => {
       renderCard(devContainer(), { claude: { kind: 'unknown', reason: 'socket went away' } });
-      const badge = screen.getByText('Claude ?');
+      const badge = screen.getByText('Agent ?');
       expect(badge.getAttribute('title')).toContain('socket went away');
     });
   });
@@ -672,7 +708,7 @@ describe('ContainerCard', () => {
       const { onStop } = renderCard(devContainer(), {
         claude: {
           kind: 'running',
-          sessions: [{ pid: 412, command: 'claude', activity: { kind: 'idle' } }],
+          sessions: [{ agent: 'claude', pid: 412, command: 'claude', activity: { kind: 'idle' } }],
         },
       });
 
