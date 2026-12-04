@@ -256,7 +256,7 @@ by Vite, and are drawn by `src/renderer/components/EditorGlyph.tsx`,
 | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | VS Code, VS Code Insiders, the generic window                                               | [VS Code codicons](https://github.com/microsoft/vscode-codicons) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), **attribution required** |
 | The card action icons (open, focus, terminal, start, stop, force stop, remove, more, close) | [VS Code codicons](https://github.com/microsoft/vscode-codicons) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), **attribution required** |
-| Claude                                                                                      | [Simple Icons](https://simpleicons.org/)                         | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)                       |
+| Claude, GitHub Copilot, Gemini                                                              | [Simple Icons](https://simpleicons.org/)                         | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)                       |
 
 The codicons row is the one that obliges anything: CC BY 4.0 requires
 attribution wherever the work is redistributed, and boxwarden redistributes

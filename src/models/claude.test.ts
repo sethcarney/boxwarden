@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  agentName,
+  agentOf,
   classifyTopFailure,
   cpuSamplesOf,
   foldSessionActivity,
@@ -45,6 +47,7 @@ describe('parseClaudeProcesses', () => {
         kind: 'running',
         sessions: [
           {
+            agent: 'claude',
             pid: 412,
             command: CLI_PATH,
             // No previous poll to subtract from, so activity is not yet
@@ -77,6 +80,7 @@ describe('parseClaudeProcesses', () => {
         kind: 'running',
         sessions: [
           {
+            agent: 'claude',
             pid: 221,
             command: CLI_PATH,
             activity: { kind: 'unknown' },
@@ -457,5 +461,66 @@ describe('cpuSamplesOf', () => {
     ]);
     expect(status.kind).toBe('running');
     expect(cpuSamplesOf(status)).toEqual([]);
+  });
+});
+
+describe('agentOf', () => {
+  it('names each agent from its npm package path', () => {
+    expect(agentOf('node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js')).toBe('claude');
+    expect(agentOf('node /usr/lib/node_modules/@github/copilot/index.js')).toBe('copilot');
+    expect(agentOf('node /usr/lib/node_modules/@openai/codex/bin/codex.js')).toBe('codex');
+    expect(agentOf('node /usr/lib/node_modules/@google/gemini-cli/dist/index.js')).toBe('gemini');
+  });
+
+  it('names each agent from its wrapper or native binary', () => {
+    expect(agentOf('/usr/local/bin/copilot')).toBe('copilot');
+    expect(agentOf('copilot --resume')).toBe('copilot');
+    expect(agentOf('/home/node/.local/share/gh/extensions/gh-copilot/gh-copilot suggest')).toBe(
+      'copilot',
+    );
+    expect(agentOf('codex exec fix-the-tests')).toBe('codex');
+    expect(agentOf('/bin/sh /usr/local/bin/gemini')).toBe('gemini');
+  });
+
+  /**
+   * The Copilot LANGUAGE SERVER is an editor's completion backend. It shares a
+   * package prefix with the CLI and is not somebody's agent session.
+   */
+  it('does not mistake the Copilot language server for the CLI', () => {
+    expect(
+      agentOf('node /x/node_modules/@github/copilot-language-server/dist/language-server.js'),
+    ).toBeUndefined();
+  });
+
+  it('ignores a command that merely mentions an agent', () => {
+    expect(agentOf('vim copilot')).toBeUndefined();
+    expect(agentOf('node /workspaces/gemini-notes/server.js')).toBeUndefined();
+    expect(agentOf('git clone https://github.com/openai/codex')).toBeUndefined();
+    expect(agentOf('')).toBeUndefined();
+  });
+
+  it('gives each agent a name fit for a sentence', () => {
+    expect(agentName('claude')).toBe('Claude Code');
+    expect(agentName('copilot')).toBe('GitHub Copilot CLI');
+  });
+});
+
+describe('parseClaudeProcesses with several agents', () => {
+  it('reports every agent in the table, each session saying whose it is', () => {
+    const status = parseClaudeProcesses(
+      ['UID', 'PID', 'PPID', 'C', 'STIME', 'TTY', 'TIME', 'CMD'],
+      [
+        ['node', '10', '1', '0', '10:00', '?', '00:00:01', 'claude'],
+        ['node', '20', '1', '0', '10:05', '?', '00:00:01', 'copilot'],
+        ['node', '30', '1', '0', '10:06', '?', '00:00:01', 'node server.js'],
+      ],
+    );
+
+    expect(status.kind).toBe('running');
+    if (status.kind !== 'running') return;
+    expect(status.sessions.map((session) => [session.agent, session.pid])).toEqual([
+      ['claude', 10],
+      ['copilot', 20],
+    ]);
   });
 });

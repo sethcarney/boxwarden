@@ -27,8 +27,17 @@ export {
   parseAttachedEditors,
 } from './editor-session.js';
 
-export type { ClaudeCpuSample, ClaudeSession, ClaudeStatus, SessionActivity } from './claude.js';
+export type {
+  AgentId,
+  ClaudeCpuSample,
+  ClaudeSession,
+  ClaudeStatus,
+  SessionActivity,
+} from './claude.js';
 export {
+  AGENT_IDS,
+  agentName,
+  agentOf,
   classifyTopFailure,
   cpuSamplesOf,
   foldSessionActivity,

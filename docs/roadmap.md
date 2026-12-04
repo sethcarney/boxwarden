@@ -34,7 +34,8 @@ unblocks the most.
 - Recovers the **WSL distribution** from bind-mount sources, so a path inside a
   distro is not displayed as a native Linux path.
 - A diagnostics screen naming every socket that was tried and why each failed.
-- **Flags Claude Code sessions running inside a container**, so Stop and "Stop
+- **Flags coding-agent sessions running inside a container** (Claude Code,
+  GitHub Copilot CLI, Codex, Gemini CLI), so Stop and "Stop
   all" are not blind to an agent mid-task.
 - **Says which editor is already attached**, from the same process-table read, in
   that editor's own mark — and renames Open to **Focus** while a window is up.
