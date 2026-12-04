@@ -258,11 +258,27 @@ export function scanRootHint(
  * Compose members show their container name: inside a group every card would
  * otherwise share the project's folder name and read as three identical
  * headings. The group header carries the project.
+ *
+ * Every notice and confirmation that names a container uses this too. A dev
+ * container built by the CLI has no name of its own, so Docker invents one
+ * (`dreamy_shannon`), and a message saying "Opening a terminal in
+ * dreamy_shannon" names something that appears nowhere on the card clicked.
  */
 export function cardTitle(container: DevContainer): string {
   return container.labels.composeProject === undefined
     ? projectName(container.localFolder)
     : container.name;
+}
+
+/**
+ * The card heading with the engine's own name beside it, for the one place
+ * that needs both: removing a container. Two containers can share a folder (a
+ * rebuild that left its predecessor behind), and "Remove webapp?" must not be
+ * a guess about which.
+ */
+export function containerLabel(container: DevContainer): string {
+  const title = cardTitle(container);
+  return title === container.name ? title : `${title} (${container.name})`;
 }
 
 /**
@@ -1201,7 +1217,7 @@ export interface RemoveAction {
 
 export function removeAction(container: DevContainer): RemoveAction {
   const label = 'Remove container';
-  const confirm = `Remove ${container.name}? The container and anything written inside it are deleted. The workspace folder and named volumes are kept.`;
+  const confirm = `Remove ${containerLabel(container)}? The container and anything written inside it are deleted. The workspace folder and named volumes are kept.`;
 
   if (canStop(container.runtime)) {
     const disabledReason = 'Stop this container first. A running container is never removed.';

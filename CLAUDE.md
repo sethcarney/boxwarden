@@ -90,8 +90,7 @@ MODEL       src/models/                pure types and functions, imports nothing
    | `ssh-agent.ts` (env, fs, exec)    | `models/advice.ts`, `models/ssh-agent.ts`  |
    | `update/github.ts` (net)          | `models/update.ts`                         |
    | `update/check.ts` (clock, cache)  | `models/update.ts`                         |
-
-| `update/install.ts` (the updater) | `models/update.ts` |
+   | `update/install.ts` (the updater) | `models/update.ts`                         |
 
 2. **A ViewModel renders nothing.** No module in `src/renderer/viewmodels/`
    imports `react-dom` or returns JSX. That is what lets the whole layer be

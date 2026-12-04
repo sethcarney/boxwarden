@@ -11,7 +11,13 @@ import { canStart, canStop } from '../format.js';
 import type { ContainerGroup, ContainerSection } from '../grouping.js';
 import { groupContainers, sectionGroups } from '../grouping.js';
 import type { BuildGate, EngineChip } from '../presenters.js';
-import { devcontainerBuildGate, emptyListMessage, engineChip } from '../presenters.js';
+import {
+  cardTitle,
+  containerLabel,
+  devcontainerBuildGate,
+  emptyListMessage,
+  engineChip,
+} from '../presenters.js';
 import { useMounted } from './useMounted.js';
 import type { NoticesViewModel } from './useNotices.js';
 
@@ -252,7 +258,7 @@ export function useDiscovery(
       // Said up front, because the next several minutes look like nothing
       // happening followed by the container disappearing — both of which are
       // the feature working.
-      showInfo(`Rebuilding ${container.name} — this can take a few minutes…`);
+      showInfo(`Rebuilding ${cardTitle(container)} — this can take a few minutes…`);
       void withBusy([container], 'rebuild', () => api.rebuild(container.id));
     },
     [api, showInfo, withBusy],
@@ -273,7 +279,7 @@ export function useDiscovery(
       if (api === undefined) return;
       void withBusy([container], 'remove', async (): Promise<ActionResult> => {
         const result = await api.remove(container.id);
-        if (result.ok) showInfo(`Removed ${container.name}.`);
+        if (result.ok) showInfo(`Removed ${containerLabel(container)}.`);
         return result;
       });
     },
@@ -285,7 +291,7 @@ export function useDiscovery(
       if (api === undefined) return;
       void withBusy([container], 'close-window', async (): Promise<ActionResult> => {
         const result = await api.closeEditorWindow(container.id);
-        if (result.ok) showInfo(`Asked the editor window on ${container.name} to close.`);
+        if (result.ok) showInfo(`Asked the editor window on ${cardTitle(container)} to close.`);
         return result;
       });
     },
@@ -344,7 +350,7 @@ export function useDiscovery(
       void withBusy([container], 'open', async (): Promise<ActionResult> => {
         const result = await api.openInEditor(container.id, editorId);
         if (result.ok) {
-          showInfo(`Opening ${container.name}…`);
+          showInfo(`Opening ${cardTitle(container)}…`);
           // The URI is kept on SUCCESS too, not only on failure. "Succeeded"
           // here means the process was spawned, which is a weaker claim than it
           // looks: an editor that does not understand the authority opens an
@@ -378,7 +384,7 @@ export function useDiscovery(
       void withBusy([container], 'terminal', async (): Promise<ActionResult> => {
         const result = await api.openTerminal(container.id, terminalId);
         if (result.ok) {
-          showInfo(`Opening a terminal in ${container.name}…`);
+          showInfo(`Opening a terminal in ${cardTitle(container)}…`);
           return { ok: true };
         }
         rememberFallback(
