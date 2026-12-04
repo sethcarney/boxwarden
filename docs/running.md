@@ -242,18 +242,20 @@ and install kind you are on and the command to install it — `sudo apt install
 ./boxwarden_<version>_amd64.deb` for the deb, `chmod +x` for the AppImage, drag
 to Applications for the dmg, run the installer for Windows.
 
-**It checks and links. It does not download or install.** The banner gives you
-the file and the steps; your browser fetches it and you run it.
+**On Windows and from an AppImage, it can install the update for you.** The
+banner has an **Update** button: one click downloads the new version in the
+background with a progress bar, and **Restart to update** installs it. If you
+do not restart, it installs the next time you quit. Nothing is downloaded until
+you click, and the steps to do it by hand are folded under "Install it yourself
+instead".
 
-That is not a missing feature waiting to be built. boxwarden cannot replace its
-own application bundle while the builds carry no CODE signature — Squirrel.Mac
-refuses an unsigned swap outright, and everywhere else it would mean overwriting
-a binary on the strength of a download the OS never checked — so an in-app
-download would deposit you at exactly the installer and the same SmartScreen or
-Gatekeeper warning the link does. It briefly existed, and the cost was that
-every update also required Sigstore's CDN to be reachable; on a network that
-blocked it, boxwarden refused to install and said so in words that read like an
-accusation. A link works on every network.
+**On macOS and from a deb, it links.** The banner gives you the file and the
+steps; your browser fetches it and you run it. macOS will not let an
+application that is not code-signed replace itself, and these builds are not,
+so there is no button to offer there yet.
+
+If an automatic install fails, the banner says why, offers to try again, and
+shows the manual steps in full.
 
 **The releases are still signed**, and if you want to check one, the release
 notes carry the commands: `sha256sum -c sha256sums.txt` and `cosign verify-blob

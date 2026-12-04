@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BranchListing, ClaudeStatus, EngineId } from '../models/index.js';
+import type { BranchListing, ClaudeStatus, EngineId, UpdateInstall } from '../models/index.js';
 import { devContainer, unresolvedContainer } from './test-fixtures.js';
 import {
   branchChip,
@@ -652,6 +652,46 @@ describe('updatePanel', () => {
     expect(detail).toContain('your click');
     expect(detail).not.toContain('unsigned');
     expect(detail).not.toContain('boxwarden can fetch');
+  });
+
+  it('has no install button, and shows the steps in full, on a copy that cannot replace itself', () => {
+    const panel = updatePanel(updateAvailable(), NOW, false);
+    expect(panel?.install).toBeUndefined();
+    expect(panel?.manualSummary).toBeUndefined();
+  });
+
+  describe('on a copy that can install the update itself', () => {
+    const withInstall = (install: UpdateInstall) =>
+      updatePanel({ ...updateAvailable(), install }, NOW, false);
+
+    it('offers the update, and folds the manual steps away as the fallback', () => {
+      const panel = withInstall({ kind: 'idle' });
+      expect(panel?.install?.label).toBe('Update to 1.2.0');
+      expect(panel?.install?.disabled).toBe(false);
+      expect(panel?.manualSummary).toBe('Install it yourself instead');
+      expect(panel?.detail).not.toContain('your click');
+    });
+
+    it('shows how far a download has got, on a button that cannot be clicked twice', () => {
+      const install = withInstall({ kind: 'downloading', percent: 37 })?.install;
+      expect(install?.label).toBe('Downloading 37%');
+      expect(install?.percent).toBe(37);
+      expect(install?.disabled).toBe(true);
+    });
+
+    it('offers the restart once the download is on disk', () => {
+      const install = withInstall({ kind: 'ready' })?.install;
+      expect(install?.label).toBe('Restart to update');
+      expect(install?.note).toContain('next time you quit');
+    });
+
+    it('says why it failed, offers another try, and unfolds the steps', () => {
+      const panel = withInstall({ kind: 'failed', message: 'sha512 checksum mismatch' });
+      expect(panel?.install?.label).toBe('Try again');
+      expect(panel?.install?.failed).toBe(true);
+      expect(panel?.install?.note).toContain('sha512 checksum mismatch');
+      expect(panel?.manualSummary).toBeUndefined();
+    });
   });
 
   it('is nothing at all for every arm that is not an available update', () => {

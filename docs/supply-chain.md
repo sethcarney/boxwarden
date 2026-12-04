@@ -201,12 +201,14 @@ Cosign proves that these exact bytes came out of this exact workflow, to
 someone who runs a verify command. That is a strong claim and it is worth
 having.
 
-**The app is deliberately NOT that someone.** For one release it was: it ran
+**The app is deliberately NOT that someone**, including now that it can install
+updates in place on Windows and from an AppImage: that path checks the SHA-512
+in the release manifest and nothing else (see `docs/electron-security.md`). For one release it was: it ran
 the same two checks a careful person would — `sha256sum -c`, then
 `cosign verify-blob --bundle` with `--certificate-identity` and
 `--certificate-oidc-issuer` — over every update it downloaded. That was removed
-along with the in-app download itself
-(`docs/development.md#why-there-is-no-in-app-download`), because the download
+along with the hand-rolled download it belonged to
+(`docs/development.md#how-the-in-app-update-works-and-what-it-replaced`), because the download
 ended at the same installer a browser download does while making
 `tuf-repo-cdn.sigstore.dev` a hard runtime dependency: on a network that blocked
 it, boxwarden refused to install and said so in words a user reads as an

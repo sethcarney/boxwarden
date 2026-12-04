@@ -793,46 +793,46 @@ so a five-service workspace would otherwise stat one `.git` five times a poll.
 
 Once a day the main process asks GitHub for `/releases/latest`, compares it
 against `app.getVersion()`, and — if there is something newer — says which file
-this machine needs, links to it, and lists the steps to install it.
+this machine needs and how to get it.
 
-It CHECKS. It does not download and it does not install, and that is the whole
-feature rather than the first stage of one.
+It always checks. On Windows and from an AppImage it can also install: the
+banner has an Update button, `electron-updater` downloads the file the release
+manifest names, checks it against the manifest's SHA-512, and installs it on
+restart or on the next quit. On macOS and from a deb the banner links to the
+file and lists the steps instead.
 
-The reason starts with a constraint that has always been true: it cannot swap
-the application in place. `electron-updater` does exactly that and verifies a
-CODE signature to decide it is safe; these builds have none, so Squirrel.Mac
-would refuse the swap and everywhere else it would overwrite a binary the OS
-never checked. See
+The split is by what an unsigned application is allowed to do. An NSIS
+installer can simply be run and an AppImage is one file replacing another, so
+neither needs a code-signing certificate. Squirrel.Mac refuses to swap an
+application with no Developer ID signature, and replacing a deb means a
+privilege prompt mid-click. `canSelfUpdate` in `src/models/update.ts` is that
+rule in one function; an Apple certificate adds `dmg` to it. See
 [roadmap](./roadmap.md#5-packaging--signing-notarisation-updates).
 
-Given that, an in-app download ends where a browser download ends — at an
-installer the user runs and clicks through a Gatekeeper or SmartScreen warning.
-boxwarden did have one, fetching the artefact and verifying it against
-`sha256sums.txt` and a Sigstore bundle chained to a TUF-fetched trust root. It
-was removed, and the reasoning is worth keeping because the feature looks
-obviously worth having until you price it:
+`src/main/update/install.ts` holds the state the banner draws (`idle`,
+`downloading`, `ready`, `failed`). Nothing is fetched until the user clicks.
+`downloadUpdate` and `installUpdate` take no argument, progress rides back on
+`updateStatus` (polled once a second while a download is in flight), and a
+failed install leaves the manual steps on screen.
 
-- The saving over the link was **one download in a browser**. Both paths end at
-  the same installer and the same OS warning.
+An earlier in-app download was removed, and the reasoning is worth keeping. It
+was hand-rolled, it ended at an installer the user still had to run, and it
+verified against `sha256sums.txt` and a Sigstore bundle chained to a
+TUF-fetched trust root:
+
 - The cost was three crypto dependencies in the main process, a BoringSSL
-  compatibility shim (Electron's crypto cannot verify an EC signature without
-  being told the digest, which Node's OpenSSL infers), and a hard runtime
-  dependency on `tuf-repo-cdn.sigstore.dev` — a different host from GitHub, so a
-  network that permits one may block the other.
+  compatibility shim, and a hard runtime dependency on
+  `tuf-repo-cdn.sigstore.dev`, a different host from GitHub, so a network that
+  permits one may block the other.
 - The failure mode was the wrong shape. Unable to reach the trust root, the app
   REFUSED to install and said so in words no user can distinguish from "this
-  release is forged". An updater that works on some networks and cries tampering
-  on others is worse than one that hands you a link.
+  release is forged".
 
-Verification did not disappear; it moved out of the critical path. Every release
-still carries `sha256sums.txt` and one `.sigstore.json` per artefact, and the
-release notes carry the commands to check them. On a network that blocks
-Sigstore, that costs a user one optional manual step instead of the entire
-update path.
-
-The way back is a code-signing certificate plus `electron-updater`, which does
-the download, the verification and the swap together — not a hand-rolled fetch,
-which is a worse version of what the certificate gives you outright.
+What replaced it talks to GitHub only. Its hash check proves the file is the
+one the release names, which is the position a browser download is in. Cosign
+verification is unchanged and optional: every release still carries
+`sha256sums.txt` and one `.sigstore.json` per artefact, and the release notes
+carry the commands to check them.
 
 The same shell-around-a-core split as everything else. `src/models/update.ts`
 is pure and holds all of it — semver precedence, the GitHub payload parser, the

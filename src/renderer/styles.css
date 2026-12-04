@@ -1560,6 +1560,44 @@ select {
   filter: brightness(1.08);
 }
 
+/* The in-app install: one button, a bar while it downloads, one line saying
+   what the click does. Colours through variables, as everywhere. */
+.update-install {
+  margin: 10px 0 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.update-progress {
+  flex: 1 1 140px;
+  max-width: 260px;
+  height: 6px;
+  accent-color: var(--accent);
+}
+
+.update-note {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.update-install[data-failed='true'] .update-note {
+  color: var(--danger);
+}
+
+.update-manual {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+}
+
+.update-manual > summary {
+  cursor: pointer;
+  color: var(--text-dim);
+}
+
 .update-links {
   margin: 10px 0 0;
   display: flex;

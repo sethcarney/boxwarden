@@ -95,6 +95,7 @@ export function AppView({ vm }: Props) {
               busy={update.busy}
               onDismiss={update.dismiss}
               onDisable={update.disable}
+              onInstall={update.install}
             />
           )}
 

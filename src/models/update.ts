@@ -2,35 +2,35 @@
  * Whether a newer boxwarden has been published, and what the person running
  * this one has to do about it.
  *
- * boxwarden CHECKS for updates and does not fetch or install them. It reports
- * that a release exists, names the one file this machine needs, links to it,
- * and says what to do with it. Downloading it is a browser's job and installing
- * it is the user's click.
+ * boxwarden always CHECKS, and on two install kinds it can also install. The
+ * split is by what the operating system allows an unsigned application to do:
  *
- * That boundary was moved here deliberately, and this is the reasoning so that
- * nobody re-derives the other answer from first principles:
+ *   - **Windows (NSIS) and an AppImage update in place**, through
+ *     `electron-updater`. Neither needs a code-signing certificate: the
+ *     installer is run, or one file replaces another. The download is checked
+ *     against the SHA-512 in the release's `latest*.yml` manifest before
+ *     anything is run. See `canSelfUpdate`.
+ *   - **macOS and a deb get a link and the steps.** Squirrel.Mac refuses to
+ *     swap an application that is not signed with an Apple Developer ID, and
+ *     this project has none. The day it does, `dmg` joins `canSelfUpdate` and
+ *     nothing else changes.
  *
- *   - The app cannot swap its own bundle. `electron-updater` does exactly that
- *     and needs a CODE signature to decide the swap is safe — an Apple
- *     Developer ID, an Authenticode certificate. This project has neither, so
- *     Squirrel.Mac refuses outright and everywhere else it would overwrite a
- *     binary the OS never checked. That has always been true.
- *   - Given that, an in-app download ends where a browser download ends: at an
- *     installer the user runs and clicks through a Gatekeeper or SmartScreen
- *     warning. It saved one download, and cost a Sigstore/TUF verification
- *     chain in the main process — which meant a second CDN had to be reachable
- *     or the app REFUSED to install, in wording indistinguishable from "this
- *     release is forged". An updater that works on some networks and cries
- *     tampering on others is worse than one that hands you a link.
+ * There was an earlier in-app download and it was removed. It was hand-rolled,
+ * it ended at an installer the user still had to run, and it verified with a
+ * Sigstore/TUF chain in the main process, which meant a second CDN had to be
+ * reachable or the app REFUSED to install in wording indistinguishable from
+ * "this release is forged". What is here now is not that: `electron-updater`
+ * does the download, the hash check AND the swap, and it talks to GitHub only.
  *
- * The artefacts are still signed, with cosign, and every release still carries
- * `sha256sums.txt` and a `.sigstore.json` per file. Verification did not go
- * away; it moved OUT of the critical path, to commands on the release page that
- * cannot take the app down with them. Note that cosign is a different thing
- * from code signing and does not substitute for it — it proves these bytes came
- * out of this repository's release workflow, and Gatekeeper has never heard of
- * it. Both statements are true at once and this file keeps them apart, because
- * "unsigned" said flatly is wrong in one sense and right in the other.
+ * What the hash check does and does not prove is worth being exact about. It
+ * proves the file is the one the release manifest names, and the manifest
+ * arrives over HTTPS from this repository's releases. It does not prove the
+ * release itself is genuine, which is the same position a browser download is
+ * in. The artefacts are still cosign-signed, with `sha256sums.txt` and a
+ * `.sigstore.json` per file, and the commands to check them are on the release
+ * page. Cosign is a different thing from code signing and does not substitute
+ * for it: it proves these bytes came out of this repository's release
+ * workflow, and Gatekeeper has never heard of it.
  *
  * That is why this file is bigger than a version comparison. Telling somebody
  * "1.2.0 is available" is not the feature; telling them which file their
@@ -435,9 +435,9 @@ export interface UpdateInstructions {
  * Windows both interpose on first launch, and a user who was not warned reads
  * that as "the update is malware" and stops updating.
  *
- * These are THE steps, not a fallback behind an automated path — boxwarden
- * checks and links, and the install is the user's to run. See the note at the
- * top of this file for why that is the whole feature rather than a stage of it.
+ * These are the whole path on macOS and for a deb, and the fallback under the
+ * Update button everywhere else: an in-app install that fails must leave the
+ * user somewhere, and this is where. See the note at the top of this file.
  */
 export function updateInstructions(
   kind: InstallKind,
@@ -542,6 +542,45 @@ export type UpdateOutcome =
       readonly dismissed: boolean;
     };
 
+/**
+ * Whether this copy can replace itself, which is a fact about the install
+ * kind and nothing else.
+ *
+ * `electron-updater` does the work, and it needs no certificate on the two
+ * kinds named here: the NSIS installer is simply run, and an AppImage is one
+ * file swapped for another. macOS is absent on purpose. Squirrel.Mac refuses
+ * to swap an application that is not code-signed, and these builds are not,
+ * so a Mac keeps the link and the steps. A deb is absent because replacing it
+ * means a privilege prompt in the middle of a click, and the unknown kinds
+ * because nothing is known about what would be replaced.
+ */
+export function canSelfUpdate(kind: InstallKind): boolean {
+  return kind === 'nsis' || kind === 'appimage';
+}
+
+/**
+ * Where an in-app install has got to.
+ *
+ *   - `idle`         nothing fetched. The banner offers to.
+ *   - `downloading`  in flight, with how far along.
+ *   - `ready`        on disk and checked against the release manifest's hash.
+ *                    It installs on the next quit, or now on a click.
+ *   - `failed`       could not be fetched or did not match. The manual steps
+ *                    are still on screen underneath, which is what makes this
+ *                    arm recoverable.
+ */
+export type UpdateInstall =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'downloading'; readonly percent: number }
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'failed'; readonly message: string };
+
+/** A percentage a progress bar can be given: a whole number from 0 to 100. */
+export function clampPercent(raw: number): number {
+  if (!Number.isFinite(raw)) return 0;
+  return Math.min(100, Math.max(0, Math.round(raw)));
+}
+
 export interface UpdateStatus {
   /**
    * The running version, on every arm — this is also the only place the app
@@ -552,6 +591,12 @@ export interface UpdateStatus {
   /** When the last COMPLETED check happened. Absent until one has. */
   readonly checkedAt?: Date;
   readonly outcome: UpdateOutcome;
+  /**
+   * Present only when this copy can install the update itself AND one is on
+   * offer. An absent key is the answer for a Mac, a deb and a development
+   * build: the link and the steps are the whole path there.
+   */
+  readonly install?: UpdateInstall;
 }
 
 export interface UpdateFacts {

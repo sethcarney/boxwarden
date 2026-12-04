@@ -503,7 +503,7 @@ describe('useDiscovery', () => {
       result.current.remove(stopped);
     });
     await waitFor(() => {
-      expect(notices.showInfo).toHaveBeenCalledWith(`Removed ${stopped.name}.`);
+      expect(notices.showInfo).toHaveBeenCalledWith(`Removed webapp (${stopped.name}).`);
     });
     expect(api.remove).toHaveBeenCalledWith(stopped.id);
     await waitFor(() => {
