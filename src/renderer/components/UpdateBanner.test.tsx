@@ -19,21 +19,21 @@ function panel(overrides: Partial<UpdatePanel> = {}): UpdatePanel {
       url: 'https://github.com/sethcarney/boxwarden/releases/download/v1.2.0/boxwarden_1.2.0_amd64.deb',
     },
     releaseUrl: 'https://github.com/sethcarney/boxwarden/releases/tag/v1.2.0',
+    install: undefined,
+    manualSummary: undefined,
     ...overrides,
   };
 }
 
 /** The two choices the banner reports, when a test does not care which one fired. */
 function handlers() {
-  return { onDismiss: vi.fn(), onDisable: vi.fn() };
+  return { onDismiss: vi.fn(), onDisable: vi.fn(), onInstall: vi.fn() };
 }
 
 describe('UpdateBanner', () => {
   /**
-   * The steps are not behind a disclosure any more, and this is the test that
-   * says so. They used to be the fallback for a download that refused; now
-   * they are the only route, and a route folded away under a `<summary>` is one
-   * the user has to think to open.
+   * With no install button the steps are the only route, and a route folded
+   * away under a `<summary>` is one the user has to think to open.
    */
   it('shows the version, the steps and the command to type, without being opened', () => {
     render(<UpdateBanner panel={panel()} busy={false} {...handlers()} />);
@@ -96,5 +96,64 @@ describe('UpdateBanner', () => {
     render(<UpdateBanner panel={panel()} busy {...handlers()} />);
 
     expect(screen.getByRole('button', { name: 'Not now' }).hasAttribute('disabled')).toBe(true);
+  });
+
+  describe('on a copy that can install the update itself', () => {
+    const install = {
+      label: 'Update to 1.2.0',
+      disabled: false,
+      percent: undefined,
+      note: 'Downloads in the background.',
+      failed: false,
+    };
+
+    it('offers one button and folds the manual steps away', async () => {
+      const on = handlers();
+      render(
+        <UpdateBanner
+          panel={panel({ install, manualSummary: 'Install it yourself instead' })}
+          busy={false}
+          {...on}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'Update to 1.2.0' }));
+      expect(on.onInstall).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Install it yourself instead')).toBeDefined();
+      expect(screen.queryByRole('progressbar')).toBeNull();
+    });
+
+    it('shows progress and takes no click while downloading', () => {
+      render(
+        <UpdateBanner
+          panel={panel({
+            install: { ...install, label: 'Downloading 40%', disabled: true, percent: 40 },
+            manualSummary: 'Install it yourself instead',
+          })}
+          busy={false}
+          {...handlers()}
+        />,
+      );
+
+      const button = screen.getByRole('button', { name: 'Downloading 40%' });
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByRole('progressbar').getAttribute('value')).toBe('40');
+    });
+
+    it('announces a failure and leaves the steps in full view', () => {
+      render(
+        <UpdateBanner
+          panel={panel({
+            install: { ...install, label: 'Try again', note: 'It failed.', failed: true },
+          })}
+          busy={false}
+          {...handlers()}
+        />,
+      );
+
+      expect(screen.getByRole('alert').textContent).toBe('It failed.');
+      expect(screen.getByText('Quit boxwarden first.')).toBeDefined();
+      expect(screen.queryByText('Install it yourself instead')).toBeNull();
+    });
   });
 });

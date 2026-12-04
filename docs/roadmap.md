@@ -46,6 +46,8 @@ unblocks the most.
 - **Checks GitHub once a day for a newer release** and names the exact artefact
   for the platform and install kind it is running as, with the steps to install
   it. Dismissable per version, and switchable off entirely.
+- **Installs that update in place on Windows and from an AppImage**, on a
+  click, through `electron-updater`.
 - Three layouts and three themes, persisted.
 - **Shows the branch each workspace folder is on**, read from `.git/HEAD` on the
   host — worktrees included — so several containers over one repository are
@@ -243,31 +245,25 @@ whole of what is left here, and the reason the app is still `0.x`:
 - **Windows signing.** Unsigned, so SmartScreen interposes.
 - **ASAR integrity.** `asar: true` is on; the integrity fuse that would detect
   a tampered archive is not.
-- **Auto-update.** boxwarden **checks** once a day against `/releases/latest`
-  and links to the artefact for the machine it is on. It does not download it
-  and does not install it.
+- **Auto-update on macOS and for a deb.** Windows (NSIS) and the AppImage
+  install an update in place on a click: `electron-updater` downloads the file
+  the release's `latest*.yml` names, checks its SHA-512, and installs on
+  restart. Neither needs a code-signing certificate.
 
-  It did both for one release. The download verified SHA-256 against
-  `sha256sums.txt` and the cosign bundle against a TUF-fetched Sigstore trust
-  root, and it was removed — not because it was broken in principle, but because
-  the app cannot swap its own bundle without a code signature, so the download
-  ended at the same installer the link ends at while adding a hard dependency on
-  Sigstore's CDN being reachable. On a network that blocked it, the app refused
-  to install and said so in words indistinguishable from "this release is
-  forged". See `docs/development.md#why-there-is-no-in-app-download`.
+  macOS is blocked on the signing item above, not on effort: Squirrel.Mac
+  refuses to swap an application with no Developer ID signature. With a
+  certificate, `dmg` joins `canSelfUpdate` and the `.zip` builds already
+  attached to every release are what it would read. A deb is left manual on
+  purpose, since replacing it means a privilege prompt in the middle of a
+  click.
 
-  A real auto-update is blocked on the signing item above rather than on effort:
-  with a certificate, `electron-updater` does the download, the verification and
-  the swap as one thing, and none of the removed code would come back.
+  **The in-place install has not been run against a real release yet**, on
+  either platform. The state machine and the banner are tested; the download,
+  the hash check and the swap are `electron-updater`'s and first run for real
+  on the release after the one that ships this.
 
-  **The AppImage would be the easiest exception to make**, if in-place update
-  ever comes back for Linux alone: it is a single file the user owns, so
-  replacing it through a same-directory rename IS the install, with no installer
-  to hand off to and no package manager to offend.
-
-  When there IS a certificate, the remaining work is macOS and Windows in-place
-  swaps, at which point `latest*.yml` — already attached to every release — is
-  what `electron-updater` would read.
+  An earlier hand-rolled download was removed; see
+  `docs/development.md#how-the-in-app-update-works-and-what-it-replaced`.
 
 - **arm64 anything.** Every target builds both architectures, and only the x64
   builds have ever been launched — on all three platforms now, which is what
@@ -492,6 +488,6 @@ Items completed since the first MVP pass, kept for the record:
 - ~~The workspace branch~~ — read from `.git/HEAD` on the host, worktrees
   followed. Item 7 is what it deliberately does not answer.
 - ~~The release check~~ — a packaged build asks GitHub daily and names the
-  artefact for the machine it is on. The in-app download that briefly
-  accompanied it was removed on purpose; see
-  [development.md](./development.md#why-there-is-no-in-app-download).
+  artefact for the machine it is on. On Windows and from an AppImage it also
+  installs it in place; see
+  [development.md](./development.md#how-the-in-app-update-works-and-what-it-replaced).

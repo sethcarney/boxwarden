@@ -15,6 +15,15 @@ import { useMounted } from './useMounted.js';
  */
 export const UPDATE_INTERVAL_MS = 60 * 60 * 1000;
 
+/**
+ * How often to ask WHILE a download is in flight, and only then.
+ *
+ * Progress is polled rather than pushed so the bridge stays request and
+ * response in one direction. The ask is answered from the main process's
+ * memory, so a second of it costs an IPC round trip and no network.
+ */
+export const UPDATE_PROGRESS_INTERVAL_MS = 1000;
+
 /** Before the first answer. The version fills in as soon as one arrives. */
 const INITIAL: UpdateStatus = { currentVersion: '', outcome: { kind: 'unchecked' } };
 
@@ -34,6 +43,12 @@ export interface UpdateViewModel {
   readonly dismiss: () => void;
   /** "Stop checking" — persisted, and reversible from the footer. */
   readonly disable: () => void;
+  /**
+   * The install button's one click: start the download, or restart into a
+   * finished one. Which of the two is this hook's decision, from the status,
+   * so the View binds a single handler.
+   */
+  readonly install: () => void;
 }
 
 /**
@@ -58,6 +73,7 @@ export function useUpdate(
   now: number,
   /** A parameter for the same reason `useClaudeStatus` takes one: tests. */
   intervalMs: number = UPDATE_INTERVAL_MS,
+  progressIntervalMs: number = UPDATE_PROGRESS_INTERVAL_MS,
 ): UpdateViewModel {
   const [status, setStatus] = useState<UpdateStatus>(INITIAL);
   const [busy, setBusy] = useState(false);
@@ -115,6 +131,37 @@ export function useUpdate(
     };
   }, [api, intervalMs]);
 
+  const downloading = status.install?.kind === 'downloading';
+
+  useEffect(() => {
+    if (!downloading) return;
+    // Not through `run`: that sets `busy`, and a banner whose buttons flicker
+    // disabled once a second is worse than one that is a second stale.
+    const timer = setInterval(() => {
+      if (api === undefined) return;
+      void api
+        .updateStatus(false)
+        .then((next) => {
+          if (mounted.current) setStatus(next);
+        })
+        .catch(() => {
+          // The next tick asks again, and the hourly poll reports a bridge
+          // that has really gone.
+        });
+    }, progressIntervalMs);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [api, downloading, mounted, progressIntervalMs]);
+
+  const installKind = status.install?.kind;
+  const install = useCallback(() => {
+    if (installKind === undefined || installKind === 'downloading') return;
+    void run((bridge) =>
+      installKind === 'ready' ? bridge.installUpdate() : bridge.downloadUpdate(),
+    );
+  }, [run, installKind]);
+
   const act = useCallback(() => {
     setRevealed(true);
     void run((bridge) =>
@@ -142,5 +189,6 @@ export function useUpdate(
     act,
     dismiss,
     disable,
+    install,
   };
 }

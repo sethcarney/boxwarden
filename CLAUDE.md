@@ -91,6 +91,8 @@ MODEL       src/models/                pure types and functions, imports nothing
    | `update/github.ts` (net)          | `models/update.ts`                         |
    | `update/check.ts` (clock, cache)  | `models/update.ts`                         |
 
+| `update/install.ts` (the updater) | `models/update.ts` |
+
 2. **A ViewModel renders nothing.** No module in `src/renderer/viewmodels/`
    imports `react-dom` or returns JSX. That is what lets the whole layer be
    tested with `renderHook` against a fake `BoxwardenApi` — no Electron, no
@@ -152,7 +154,7 @@ Four conventions hold this together:
   is an arm of `UpdateStatus` instead, so it renders where the answer would
   have.
 
-**The IPC surface is twenty-six narrow verbs**, see `src/shared/ipc.ts`, all
+**The IPC surface is twenty-eight narrow verbs**, see `src/shared/ipc.ts`, all
 declared as a `BoxwardenApi` interface consumed by the renderer without
 importing Electron. They fall into three groups by cadence:
 
@@ -182,6 +184,8 @@ importing Electron. They fall into three groups by cadence:
 - **One checkout, on a click**: `listBranches`, `switchBranch`.
 - **The release check, asked hourly and answered from GitHub once a day**:
   `updateStatus`, `dismissUpdate`, `setUpdateChecks`.
+- **Installing an update, on a click**: `downloadUpdate`, `installUpdate`.
+  They fetch and run a file, which no combination of the other verbs can.
 
 Prefer looping over the existing verbs (e.g. `Promise.allSettled` for a compose
 group's "Start all") over adding new channels. The exceptions so far all earned
@@ -196,9 +200,9 @@ poll that runs seven hundred times an hour. The update verbs
 clear two of the three between them: `updateStatus` is the slowest cadence in
 the app (an HTTP request, daily), and `dismissUpdate` and `setUpdateChecks`
 write preferences that outlive the call. **A new verb has to clear one of those
-three bars** — and clearing one is necessary, not sufficient. `downloadUpdate`,
-`cancelUpdateDownload` and `installUpdate` all cleared the third bar squarely
-and were still removed; see "The release check" below. Lifecycle actions return failure as
+three bars**, and clearing one is necessary, not sufficient. An earlier set of
+download verbs cleared the third bar squarely and was still removed; see "The
+release check" below for what was wrong with it and what replaced it. Lifecycle actions return failure as
 `{ ok: false, message }` data rather than throwing — a thrown main-process
 error crosses IPC as an opaque string with the real message buried.
 
@@ -218,13 +222,11 @@ main process then opens.
 `addProjectRoot` takes **no argument** on purpose: the renderer can ask for the
 folder picker, and cannot say which folder the answer is. `dismissUpdate` is
 the same shape — the renderer says the user dismissed something, and the main
-process decides which version that was from its own last status. So are the
-three download verbs, and they are the sharpest case of the rule: one fetches a
-file from the internet and one opens it with the operating system, and neither
-takes a URL, a filename or a version. The plan is built in the main process
-from a release payload whose every link was already checked against this
-repository, and the path handed to the OS is the single one that passed both the
-checksum and the signature.
+process decides which version that was from its own last status. So are
+`downloadUpdate` and `installUpdate`, and they are the sharpest case of the
+rule: one fetches a file from the internet and one runs it, and neither takes a
+URL, a filename or a version. `electron-updater` reads those from the release
+manifest of the repository compiled into the app.
 
 ### Two path spaces — the most error-prone part of this app
 
@@ -842,32 +844,52 @@ the one module that reaches the network, and it is the only one that imports
 Electron; `src/main/update/check.ts` holds the clock and the cache, takes the
 fetch as a parameter, and therefore has tests.
 
-**It CHECKS. It does not download and it does not install** — the banner links
-to the artefact and the user takes it from there. Two things make that the
-design rather than a stage of it:
+**It always checks, and on two install kinds it also installs.** The split is
+by what the operating system lets an unsigned application do, and
+`canSelfUpdate` in `src/models/update.ts` is the whole of it:
 
-- **It cannot swap the application bundle.** `electron-updater` does exactly
-  that and verifies a CODE signature to decide it is safe; these builds have
-  none — cosign is a different thing and does not substitute — so Squirrel.Mac
-  refuses the swap outright and everywhere else it would overwrite a binary the
-  OS never checked.
-- **So an in-app download ended where a browser download ends**, at an installer
-  the user runs and clicks through a Gatekeeper or SmartScreen warning. It saved
-  one download and cost a Sigstore/TUF verification chain in the main process —
-  three crypto dependencies, a BoringSSL shim, and a hard requirement that
-  `tuf-repo-cdn.sigstore.dev` be reachable or the app REFUSE to install, in
-  wording a user cannot tell apart from "this release is forged". An updater
-  that works on some networks and cries tampering on others is worse than one
-  that hands you a link.
+- **Windows (NSIS) and an AppImage update in place**, through
+  `electron-updater`. Neither needs a code-signing certificate: an installer is
+  run, or one file replaces another. The banner has one button: Update, then a
+  progress bar, then Restart to update. A finished download also installs on
+  the next ordinary quit.
+- **macOS and a deb get the link and the steps**, as before. Squirrel.Mac
+  refuses to swap an application with no Developer ID signature, and a deb
+  means a privilege prompt in the middle of a click. The day there is an Apple
+  certificate, `dmg` joins `canSelfUpdate` and nothing else changes.
 
-That happened: `downloadUpdate`, `cancelUpdateDownload`, `installUpdate`,
+`src/main/update/install.ts` is the state machine (`idle`, `downloading`,
+`ready`, `failed`) and imports neither Electron nor `electron-updater`: the
+updater arrives as a parameter, so it has tests. Five rules:
+
+- **Nothing is downloaded until the user clicks.** `autoDownload` is off.
+- **The two install verbs take no argument.** `downloadUpdate` and
+  `installUpdate` name no URL, file or version; `electron-updater` reads all
+  three from the release manifest of the repository compiled into the app, and
+  the handler starts a download only while the main process's own status says
+  an update is on offer.
+- **Progress is polled, not pushed.** It rides on `updateStatus` as an optional
+  `install` field, asked for once a second and only while a download is in
+  flight. The bridge stays request and response in one direction.
+- **A failed install leaves the manual steps on screen.** They are folded under
+  a disclosure while the button works and unfolded when it does not.
+- **The integrity check is the SHA-512 in `latest*.yml`.** That proves the file
+  is the one the release names, over HTTPS from GitHub, which is the position a
+  browser download is in. It does not prove the release is genuine; cosign
+  does, and that check is still manual.
+
+`latest*.yml`, the `.blockmap` files and the macOS `.zip` builds on every
+release are what the updater reads. **Do not prune them from `release.yml`.**
+
+There was an earlier in-app download and it was removed: `cancelUpdateDownload`,
 `src/models/download.ts`, `src/main/update/{download,trust,verify}.ts`,
-`crypto-compat.ts` and `@sigstore/*` were all removed together. **Do not
-reintroduce them piecemeal.** The way back is a code-signing certificate plus
-`electron-updater`, which does the download, the verification AND the swap; a
-hand-rolled fetch is a worse version of a thing a certificate gives you outright.
+`crypto-compat.ts` and `@sigstore/*`. It was hand-rolled, ended at an installer
+the user still had to run, and verified through a Sigstore/TUF chain that made
+`tuf-repo-cdn.sigstore.dev` a hard dependency: unreachable, the app REFUSED to
+install in wording a user cannot tell apart from "this release is forged". **Do
+not bring that chain back into the update path.**
 
-Verification did not go away, it moved. `release.yml` still cosign-signs every
+Cosign verification is unchanged and stays out of the critical path. `release.yml` still cosign-signs every
 artefact and still attaches `sha256sums.txt` and one `.sigstore.json` per file;
 the commands to check them are in the release notes, where a network that blocks
 Sigstore costs a user one manual step instead of the whole update path. See
@@ -1103,7 +1125,10 @@ from ever picking up a fabricated branch.
 (`src/main/update/fake.ts`): a release one minor version above this build,
 carrying every artefact the release workflow attaches, folded through the real
 `foldUpdateStatus`. It touches neither the network nor `preferences.json`, and
-warns just as loudly.
+warns just as loudly. It also swaps in a pretend installer that counts to a
+hundred and downloads nothing, so the Update button, the progress bar and
+Restart can be looked at. The real install path only runs in an installed
+build against a newer published release, and has not been run there yet.
 
 ## Working in the repo's own dev container
 
@@ -1155,9 +1180,9 @@ never` and upload workflow artefacts; one later job creates the release.
 
 `publish:` in `electron-builder.yml` describes where an update _would_ come
 from, not how this repo publishes — it is what puts the right provider into the
-`latest*.yml` manifests. Those are attached to every release even though
-nothing reads them yet, because the build that would need to find them is the
-one already installed.
+`latest*.yml` manifests. Those are what the installed app reads to update
+itself on Windows and from an AppImage, so a release without them cannot be
+installed from in place.
 
 ### Signing and provenance
 

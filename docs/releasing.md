@@ -113,11 +113,10 @@ retro-signed — the certificate is bound to the workflow run.
 
 boxwarden checks for a newer release once a day and, when there is one, names
 the artefact for the machine it is running on, links to it, and lists the steps
-above. It does not download it and does not install it — see
-`docs/development.md#why-there-is-no-in-app-download`. The short version is that
-swapping the application bundle needs a CODE signature these builds do not have,
-so an in-app download would end at the same installer and the same SmartScreen
-warning as the link does.
+above. On Windows and from an AppImage it also offers to install it in place;
+see `docs/development.md#how-the-in-app-update-works-and-what-it-replaced`.
+macOS and the deb keep the link, because swapping a macOS application needs a
+CODE signature these builds do not have.
 
 Which makes the release notes the place verification actually happens, for
 anybody who wants it — so the section below is not boilerplate.
@@ -151,11 +150,14 @@ The unpacked application directories electron-builder also leaves in `release/`
 they are the same bytes as the installers, unzipped, and nobody installs from
 them.
 
-The `latest*.yml` manifests are attached even though nothing reads them yet.
-They are what `electron-updater` would consume, they cost a kilobyte, and a
-release published without them cannot be turned into an update source
-afterwards — the build that would need to find them is the one already
-installed.
+The `latest*.yml` manifests, the `.blockmap` files and the macOS `.zip` builds
+look like clutter and are not. They are what `electron-updater` reads: the
+installed app on Windows, and an AppImage, update themselves from
+`latest*.yml`, and a release published without it cannot be installed from in
+place. The blockmaps make that download differential. The macOS zips are
+unread until there is an Apple certificate, and are kept for the same reason
+the manifests were before this: the build that will need them is the one
+already installed.
 
 ### Which architectures
 
@@ -224,12 +226,10 @@ All three are tracked in
   line above. The Windows equivalent is a code-signing certificate through the
   same `CSC_LINK` pair.
 
-- **Auto-update.** The app checks for a new release and says how to install it
-  (`src/main/update/`); it does not download or swap anything, because
-  an unsigned in-place update cannot be verified. The `latest*.yml` manifests
-  are still published and still unread — they are what `electron-updater`
-  would consume on the day there is a signature to check. Wiring that up is a
-  change to the app, not to this workflow.
+- **Auto-update on macOS.** Windows and the AppImage install updates in place
+  (`src/main/update/install.ts`). macOS cannot until the build is signed with a
+  Developer ID and notarised, and a deb still installs by hand. With a
+  certificate, the app-side change is one line in `canSelfUpdate`.
 
   Two things here DO depend on this workflow, and breaking either one breaks
   the update prompt rather than the release: the tag has to stay `v<version>`

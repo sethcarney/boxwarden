@@ -86,8 +86,12 @@ anyway_ on Windows. [Why the two are different.](SECURITY.md#what-signing-does-n
 
 Once installed, boxwarden checks GitHub once a day for a newer release and tells
 you how to install it on the platform and install kind you are actually on. It
-does not download or install anything itself, and the check can be turned off
-from the sidebar's version line: it is the only outbound request the app makes.
+On Windows and from an AppImage it can also install the update for you: one
+click downloads it, and it installs when you restart. On macOS and from a deb
+it links to the file and lists the steps, because those builds are not
+code-signed. Nothing is downloaded without a click, and the check can be turned off
+from the sidebar's version line. The check and an update you ask for are the
+only outbound requests the app makes.
 [The running guide](docs/running.md#3-installing-it-on-your-computer) walks
 through all of that, and through uninstalling again.
 

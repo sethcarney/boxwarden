@@ -75,8 +75,9 @@ npmRebuild: false
 # race); what this block does is put the right provider into the `latest*.yml`
 # manifests electron-builder emits alongside every installer. Those are the
 # files electron-updater reads, and a release published without them cannot be
-# retrofitted as an update source later — the version that needs them is the
-# one already installed. Nothing consumes them today.
+# installed from in place. The installed app reads them on Windows and from an
+# AppImage (src/main/update/install.ts); it also reads `app-update.yml`, which
+# electron-builder writes into the packaged resources from this same block.
 #
 # It is also inert locally: `bun run dist` on a developer's machine has no
 # GH_TOKEN, so electron-builder logs that it is skipping publishing rather

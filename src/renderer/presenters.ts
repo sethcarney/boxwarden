@@ -28,6 +28,7 @@ import type {
   SessionActivity,
   PortBinding,
   SshAgentState,
+  UpdateInstall,
   UpdateInstructions,
   UpdateStatus,
 } from '../models/index.js';
@@ -972,6 +973,73 @@ export interface UpdatePanel {
    */
   readonly link: { readonly label: string; readonly url: string } | undefined;
   readonly releaseUrl: string;
+  /**
+   * The in-app install, on a copy that can replace itself. Undefined on a Mac,
+   * a deb and a development build, where the link and the steps are the path.
+   */
+  readonly install: UpdateInstallPanel | undefined;
+  /**
+   * Set when the steps are the fallback rather than the path: the banner folds
+   * them under this label. Undefined shows them in full, which is the answer
+   * where there is no button and also after the button has failed.
+   */
+  readonly manualSummary: string | undefined;
+}
+
+/** One button, and what is known about the download behind it. */
+export interface UpdateInstallPanel {
+  readonly label: string;
+  /** True while a download is in flight: the click has nothing left to do. */
+  readonly disabled: boolean;
+  /** 0 to 100 while downloading, for the progress bar. */
+  readonly percent: number | undefined;
+  /** What the button will do, or what went wrong the last time it was tried. */
+  readonly note: string;
+  readonly failed: boolean;
+}
+
+/**
+ * The install button for each arm of `UpdateInstall`.
+ *
+ * Four arms, four different labels, because the one click means four
+ * different things. `failed` keeps a button: the usual cause is a dropped
+ * connection, and trying again is the first thing anyone wants.
+ */
+export function updateInstallPanel(install: UpdateInstall, version: string): UpdateInstallPanel {
+  switch (install.kind) {
+    case 'idle':
+      return {
+        label: `Update to ${version}`,
+        disabled: false,
+        percent: undefined,
+        note: 'Downloads in the background. Nothing is installed until you restart.',
+        failed: false,
+      };
+    case 'downloading':
+      return {
+        label: `Downloading ${String(install.percent)}%`,
+        disabled: true,
+        percent: install.percent,
+        note: 'You can keep working while it downloads.',
+        failed: false,
+      };
+    case 'ready':
+      return {
+        label: 'Restart to update',
+        disabled: false,
+        percent: undefined,
+        note: `${version} is downloaded and checked. It installs when you restart, or the next time you quit.`,
+        failed: false,
+      };
+    case 'failed':
+      return {
+        label: 'Try again',
+        disabled: false,
+        percent: undefined,
+        note: `The update could not be installed automatically: ${install.message.replace(/\.$/, '')}. You can try again, or install it yourself with the steps below.`,
+        failed: true,
+      };
+  }
 }
 
 /**
@@ -991,6 +1059,9 @@ export function updatePanel(
   const { release, asset, instructions, dismissed } = status.outcome;
   if (dismissed && !revealed) return undefined;
 
+  const install =
+    status.install === undefined ? undefined : updateInstallPanel(status.install, release.version);
+
   const published =
     release.publishedAt === undefined
       ? ''
@@ -1004,13 +1075,19 @@ export function updatePanel(
     // install is a Gatekeeper or SmartScreen warning — that warning is what
     // `instructions` prepares the user for, and it is the honest thing to lead
     // them towards rather than a claim about what boxwarden checked.
-    detail: `You are running ${status.currentVersion}.${published} Downloading and installing it is your click — see the steps below.`,
+    detail:
+      install === undefined
+        ? `You are running ${status.currentVersion}.${published} Downloading and installing it is your click: see the steps below.`
+        : `You are running ${status.currentVersion}.${published}`,
     instructions,
     link:
       asset === undefined
         ? undefined
         : { label: `${asset.name}${formatSize(asset.size)}`, url: asset.url },
     releaseUrl: release.url,
+    install,
+    manualSummary:
+      install === undefined || install.failed ? undefined : 'Install it yourself instead',
   };
 }
 

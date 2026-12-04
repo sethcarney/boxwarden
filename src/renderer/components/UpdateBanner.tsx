@@ -10,25 +10,28 @@ import { useCopyToClipboard } from '../viewmodels/useCopyToClipboard.js';
  * over `updateInstructions` in the Model — so this file decides layout and
  * nothing else.
  *
- * There is no Install button, and the steps are not folded away behind a
- * disclosure. They were both, once: boxwarden used to fetch the artefact and
- * verify it, and these steps were the fallback for when it refused. It no
- * longer does either — see the note at the top of src/models/update.ts — so
- * this IS the path, and a path hidden under "Install it yourself instead" is a
- * path the user has to go looking for.
+ * Two shapes, chosen by the ViewModel and not here. On a copy that can replace
+ * itself there is one button and the steps are folded under a disclosure; on a
+ * Mac or a deb there is no button and the steps are the path, shown in full.
+ * A failed install unfolds them again, so nobody is left with a dead button
+ * and nowhere to go.
  */
 export function UpdateBanner({
   panel,
   busy,
   onDismiss,
   onDisable,
+  onInstall,
 }: {
   readonly panel: UpdatePanel;
   /** A click is in flight. Both buttons write to preferences.json. */
   readonly busy: boolean;
   readonly onDismiss: () => void;
   readonly onDisable: () => void;
+  readonly onInstall: () => void;
 }) {
+  const manual = <ManualInstall panel={panel} />;
+
   return (
     <section className="update" aria-label="Update available">
       <header className="update-head">
@@ -38,6 +41,61 @@ export function UpdateBanner({
 
       <p className="update-body">{panel.detail}</p>
 
+      {panel.install !== undefined && (
+        <div className="update-install" data-failed={panel.install.failed}>
+          <button
+            type="button"
+            className="primary"
+            onClick={onInstall}
+            disabled={busy || panel.install.disabled}
+          >
+            {panel.install.label}
+          </button>
+          {panel.install.percent !== undefined && (
+            <progress
+              className="update-progress"
+              max={100}
+              value={panel.install.percent}
+              aria-label="Download progress"
+            />
+          )}
+          <p className="update-note" role={panel.install.failed ? 'alert' : undefined}>
+            {panel.install.note}
+          </p>
+        </div>
+      )}
+
+      {panel.manualSummary === undefined ? (
+        manual
+      ) : (
+        <details className="update-manual">
+          <summary>{panel.manualSummary}</summary>
+          {manual}
+        </details>
+      )}
+
+      <p className="update-links">
+        <a href={panel.releaseUrl} target="_blank" rel="noreferrer">
+          {panel.link === undefined ? 'All downloads and release notes' : 'Release notes'}
+        </a>
+      </p>
+
+      <p className="update-actions">
+        <button type="button" className="link" onClick={onDismiss} disabled={busy}>
+          Not now
+        </button>
+        <button type="button" className="link" onClick={onDisable} disabled={busy}>
+          Stop checking for updates
+        </button>
+      </p>
+    </section>
+  );
+}
+
+/** The link, the steps and the commands: the whole path on a Mac or a deb. */
+function ManualInstall({ panel }: { readonly panel: UpdatePanel }) {
+  return (
+    <>
       {/*
        * target="_blank" is not a style choice: it is what routes the link
        * through the main process's setWindowOpenHandler, which opens it in the
@@ -67,22 +125,7 @@ export function UpdateBanner({
           ))}
         </ul>
       )}
-
-      <p className="update-links">
-        <a href={panel.releaseUrl} target="_blank" rel="noreferrer">
-          {panel.link === undefined ? 'All downloads and release notes' : 'Release notes'}
-        </a>
-      </p>
-
-      <p className="update-actions">
-        <button type="button" className="link" onClick={onDismiss} disabled={busy}>
-          Not now
-        </button>
-        <button type="button" className="link" onClick={onDisable} disabled={busy}>
-          Stop checking for updates
-        </button>
-      </p>
-    </section>
+    </>
   );
 }
 

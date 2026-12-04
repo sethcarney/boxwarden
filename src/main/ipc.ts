@@ -61,6 +61,7 @@ import { launchTerminal } from './terminal/launch.js';
 import { resolveContainerCli, resolveTerminal } from './terminal/resolve.js';
 import { terminalsFor, terminalTarget } from './terminal/targets.js';
 import type { UpdatesContext } from './update/check.js';
+import type { UpdateInstaller } from './update/install.js';
 
 /**
  * Registering the handlers needs the backend and a way to recognise our own
@@ -106,6 +107,15 @@ export interface IpcContext {
    * live, and the checker knows nothing about IPC.
    */
   readonly updates: UpdatesContext;
+
+  /**
+   * In-app install, where the install kind allows it.
+   *
+   * Absent on a Mac, a deb and a development build. Absent is the whole
+   * answer there: the two install verbs then change nothing, and no status
+   * carries an `install` field for the banner to draw a button from.
+   */
+  readonly installer?: UpdateInstaller;
 }
 
 /**
@@ -1140,13 +1150,25 @@ export function registerIpcHandlers(context: IpcContext): void {
     outcome: { kind: 'failed', message },
   });
 
+  /**
+   * Attach where an in-app install has got to, on the one arm that has one.
+   *
+   * Done here rather than in the checker because the two are different
+   * machines: the checker folds a release against preferences and is re-folded
+   * on every ask, while a download is process state that outlives each answer.
+   */
+  const withInstall = (status: UpdateStatus): UpdateStatus =>
+    context.installer === undefined || status.outcome.kind !== 'available'
+      ? status
+      : { ...status, install: context.installer.state() };
+
   handle<UpdateStatus>(
     IPC.updateStatus,
     // The single boolean the renderer supplies in this feature. It skips a
     // timestamp comparison on a URL that is a constant in the models layer —
     // it cannot name a host, and it cannot re-enable a check the user turned
     // off.
-    (force) => context.updates.status(force === true),
+    async (force) => withInstall(await context.updates.status(force === true)),
     updateFailure,
   );
 
@@ -1154,13 +1176,37 @@ export function registerIpcHandlers(context: IpcContext): void {
     IPC.dismissUpdate,
     // No argument: which version was dismissed is the main process's own last
     // answer, not something the renderer gets to name.
-    () => context.updates.dismiss(),
+    async () => withInstall(await context.updates.dismiss()),
     updateFailure,
   );
 
   handle<UpdateStatus>(
     IPC.setUpdateChecks,
-    (enabled) => context.updates.setEnabled(enabled === true),
+    async (enabled) => withInstall(await context.updates.setEnabled(enabled === true)),
+    updateFailure,
+  );
+
+  handle<UpdateStatus>(
+    IPC.downloadUpdate,
+    // Gated on this process's own status: a download starts only while an
+    // update is actually on offer, whatever the renderer believes.
+    async () => {
+      const status = await context.updates.status(false);
+      if (status.outcome.kind === 'available') context.installer?.download();
+      return withInstall(status);
+    },
+    updateFailure,
+  );
+
+  handle<UpdateStatus>(
+    IPC.installUpdate,
+    // `install` is itself a no-op unless a download finished and passed its
+    // hash check. On success the app quits, and this answer is never read.
+    async () => {
+      const status = await context.updates.status(false);
+      context.installer?.install();
+      return withInstall(status);
+    },
     updateFailure,
   );
 }

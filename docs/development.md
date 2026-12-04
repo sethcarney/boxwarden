@@ -242,52 +242,51 @@ Without it, `bun run dev` reports `development build` in the sidebar and makes n
 request — there is nothing to compare a development build against, and nothing to
 advise.
 
-## Why there is no in-app download
+## How the in-app update works, and what it replaced
 
-boxwarden checks for a new release and links to it. It does not fetch the
-artefact and does not run the installer, and that is deliberate — if you are
-here because you expected a progress bar, this is the note that explains where
-it went.
+On Windows (NSIS) and from an AppImage the banner has an Update button, and
+`electron-updater` does the work: it reads the release's `latest*.yml`,
+downloads the file that manifest names, checks its SHA-512, and installs on
+restart or on the next quit. `src/main/update/install.ts` is the state machine
+around it. It takes the updater as a parameter, so `install.test.ts` drives it
+with a fake and needs no Electron.
 
-It used to be there: the app downloaded the artefact, checked it against
-`sha256sums.txt`, and verified a Sigstore bundle chained to a TUF-fetched trust
-root with the certificate pinned to this repository's release workflow. It was
-removed in favour of the link, for three reasons that compound:
+macOS and a deb keep the link and the steps. `canSelfUpdate` in
+`src/models/update.ts` decides, and the reason is the operating system rather
+than effort: Squirrel.Mac refuses to swap an application with no Developer ID
+signature. With a certificate, add `dmg` there.
 
-1. **The app cannot swap its own bundle** without a code-signing certificate,
-   which this project does not have. So the in-app download ended at exactly
-   the installer a browser download ends at, with the same Gatekeeper or
-   SmartScreen warning after it. The saving was one download.
-2. **`tuf-repo-cdn.sigstore.dev` is a different host from GitHub**, and the
-   TUF refresh went through `tuf-js` → the global `fetch` — Node's, which uses
-   neither the system proxy nor the OS certificate store — while the release
-   check went through Electron's `net.fetch`, which uses both. A corporate
-   network where GitHub worked and Sigstore did not was the ordinary case, not
-   the exotic one.
-3. **The failure mode read as an accusation.** Unable to reach the trust root,
-   the app refused to install and said so in wording no user can distinguish
-   from "this release is forged". An updater that works on some networks and
-   cries tampering on others is worse than one that hands you a link.
+To see the button without a release, `BOXWARDEN_FAKE_UPDATE=1` also swaps in a
+pretend installer that counts to a hundred and downloads nothing.
 
-There was also a runtime bug worth recording, because it is the kind of thing
-that will bite anything else in this app that verifies a signature: Electron
-links BoringSSL, which — unlike Node's OpenSSL — will not infer a digest for an
-EC key, and `@tufjs/models` and `@sigstore/core` both call
-`crypto.verify(undefined, …)`. Both read the throw as "this key did not sign
-it", so the symptom was `root was signed by 0/3 keys` four layers up, which
-reads like a tampered release rather than a missing default. Signature
-verification could never have succeeded in ANY packaged build, on any platform,
-until a compatibility shim was added — and it was not discoverable until a
-release existed to download.
+**It cannot be exercised from `bun run dev`.** `electron-updater` reads
+`app-update.yml` from the packaged resources and replaces the installed copy,
+so the real path needs an installed build and a newer published release.
 
-Releases are still signed. `release.yml` cosign-signs every artefact and
-attaches `sha256sums.txt` plus one `.sigstore.json` per file; the release notes
-carry the commands to verify them by hand. See `docs/supply-chain.md`.
+### The earlier download, and why it went
 
-The way back, if it ever comes back, is a code-signing certificate plus
-`electron-updater` — which does the download, the verification and the bundle
-swap as one thing. Re-adding a hand-rolled fetch would be rebuilding a worse
-version of what the certificate buys outright.
+Before this there was a hand-rolled download that verified the artefact
+against `sha256sums.txt` and a Sigstore bundle chained to a TUF-fetched trust
+root. It was removed for two reasons that compound:
+
+1. **`tuf-repo-cdn.sigstore.dev` is a different host from GitHub**, and the
+   TUF refresh went through Node's global `fetch`, which uses neither the
+   system proxy nor the OS certificate store. A corporate network where GitHub
+   worked and Sigstore did not was the ordinary case.
+2. **The failure mode read as an accusation.** Unable to reach the trust root,
+   the app refused to install in wording no user can distinguish from "this
+   release is forged".
+
+It also hit a runtime bug worth recording: Electron links BoringSSL, which
+will not infer a digest for an EC key, and `@tufjs/models` and `@sigstore/core`
+both call `crypto.verify(undefined, …)`. The symptom was
+`root was signed by 0/3 keys`, which reads like a tampered release rather than
+a missing default.
+
+Do not bring that chain back into the update path. Releases are still
+cosign-signed, with `sha256sums.txt` and one `.sigstore.json` per file, and the
+release notes carry the commands to verify them by hand. See
+`docs/supply-chain.md`.
 
 ## Two TypeScript projects
 

@@ -226,6 +226,8 @@ export const IPC = {
   updateStatus: 'boxwarden:update-status',
   dismissUpdate: 'boxwarden:dismiss-update',
   setUpdateChecks: 'boxwarden:set-update-checks',
+  downloadUpdate: 'boxwarden:download-update',
+  installUpdate: 'boxwarden:install-update',
 } as const;
 
 /**
@@ -509,19 +511,26 @@ export interface BoxwardenApi {
   /** Turn the daily check off, or back on — persisted, and checked immediately when on. */
   setUpdateChecks(enabled: boolean): Promise<UpdateStatus>;
 
-  /*
-   * There is deliberately NO `downloadUpdate` / `installUpdate` here.
+  /**
+   * Fetch the update on offer, on an install kind that can replace itself.
    *
-   * There was, and the three verbs did clear the bar — a sandboxed renderer has
-   * no filesystem, so nothing else could have expressed them. They were removed
-   * for a reason that is not about this surface at all: the app cannot swap its
-   * own bundle without a code-signing certificate, so an in-app download ended
-   * at the same installer a browser download ends at, having first required
-   * Sigstore's CDN to be reachable or else REFUSING, in words that read like an
-   * accusation of tampering. See the note at the top of src/models/update.ts.
+   * No argument, and this is the sharpest case of that rule: the verb causes a
+   * file to be downloaded and later run, and the renderer names neither the
+   * file, the URL nor the version. `electron-updater` reads all three from the
+   * release manifest of the repository compiled into the app. On a Mac, a deb
+   * or a development build there is no installer behind it and it answers the
+   * status unchanged.
    *
-   * Clearing the bar is necessary for a verb, never sufficient. If they come
-   * back it should be because a certificate arrived and `electron-updater` is
-   * doing the whole job, not because the shape looked re-addable.
+   * Progress is not pushed. It rides back on `updateStatus`, which the
+   * renderer asks for every second while a download is in flight.
    */
+  downloadUpdate(): Promise<UpdateStatus>;
+
+  /**
+   * Quit, install the downloaded update, and relaunch.
+   *
+   * Does nothing unless a download has finished and passed its hash check,
+   * which the main process decides from its own state.
+   */
+  installUpdate(): Promise<UpdateStatus>;
 }
