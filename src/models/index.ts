@@ -13,6 +13,13 @@ export type {
 export { asContainerId, containerSettingsKey, displayStatus } from './devcontainer.js';
 
 export type { EditorAttachment, EditorFlavour } from './editor-session.js';
+export type { CloseWindowPlan, EditorWindow } from './editor-window.js';
+export {
+  closeWindowRefusal,
+  devContainerWindowNeedle,
+  isDevContainerWindowTitle,
+  planWindowClose,
+} from './editor-window.js';
 export {
   attachedEditorsIn,
   classifyEditorTopFailure,
@@ -20,8 +27,17 @@ export {
   parseAttachedEditors,
 } from './editor-session.js';
 
-export type { ClaudeCpuSample, ClaudeSession, ClaudeStatus, SessionActivity } from './claude.js';
+export type {
+  AgentId,
+  ClaudeCpuSample,
+  ClaudeSession,
+  ClaudeStatus,
+  SessionActivity,
+} from './claude.js';
 export {
+  AGENT_IDS,
+  agentName,
+  agentOf,
   classifyTopFailure,
   cpuSamplesOf,
   foldSessionActivity,
@@ -140,6 +156,7 @@ export type {
   ReleaseAsset,
   SemanticVersion,
   UpdateFacts,
+  UpdateInstall,
   UpdateInstructions,
   UpdateOutcome,
   UpdatePreferences,
@@ -151,6 +168,8 @@ export {
   RELEASE_URL_PREFIX,
   UPDATE_CHECK_INTERVAL_MS,
   UPDATE_REPOSITORY,
+  canSelfUpdate,
+  clampPercent,
   compareVersions,
   detectInstallKind,
   foldUpdateStatus,

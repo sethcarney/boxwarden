@@ -1,6 +1,7 @@
 import type { InstallKind, Release, UpdateStatus } from '../../models/index.js';
 import { RELEASE_URL_PREFIX, foldUpdateStatus, parseVersion } from '../../models/index.js';
 import type { UpdatesContext } from './check.js';
+import type { UpdateInstaller } from './install.js';
 
 /**
  * An update that is not there, so the banner can be looked at.
@@ -130,4 +131,40 @@ class FakeUpdateChecker implements UpdatesContext {
     this.#enabled = enabled;
     return this.status();
   }
+}
+
+/**
+ * A download that fetches nothing, so the progress bar and the Restart button
+ * can be looked at.
+ *
+ * Gated on the same switch as the fabricated release, never on one of its own:
+ * a pretend install must not be reachable against a real release. It counts to
+ * a hundred on a timer and stops. "Restart" only logs, because there is
+ * nothing on disk to install.
+ */
+export function fakeInstallerFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): UpdateInstaller | undefined {
+  if (env['BOXWARDEN_FAKE_UPDATE'] !== '1') return undefined;
+
+  let percent: number | undefined;
+  return {
+    state: () => {
+      if (percent === undefined) return { kind: 'idle' };
+      return percent >= 100 ? { kind: 'ready' } : { kind: 'downloading', percent };
+    },
+    download: () => {
+      if (percent !== undefined) return;
+      percent = 0;
+      const timer = setInterval(() => {
+        percent = Math.min(100, (percent ?? 0) + 8);
+        if (percent >= 100) clearInterval(timer);
+      }, 400);
+    },
+    install: () => {
+      console.warn(
+        '[boxwarden] BOXWARDEN_FAKE_UPDATE=1: nothing was downloaded, so nothing is installed.',
+      );
+    },
+  };
 }

@@ -8,17 +8,24 @@ import type {
 } from '../../models/index.js';
 import type { ActionResult, BoxwardenApi, DiscoverySnapshot } from '../../shared/ipc.js';
 import { canStart, canStop } from '../format.js';
-import type { ContainerGroup } from '../grouping.js';
-import { groupContainers } from '../grouping.js';
+import type { ContainerGroup, ContainerSection } from '../grouping.js';
+import { groupContainers, sectionGroups } from '../grouping.js';
 import type { BuildGate, EngineChip } from '../presenters.js';
-import { devcontainerBuildGate, emptyListMessage, engineChip } from '../presenters.js';
+import {
+  cardTitle,
+  containerLabel,
+  devcontainerBuildGate,
+  emptyListMessage,
+  engineChip,
+} from '../presenters.js';
 import { useMounted } from './useMounted.js';
 import type { NoticesViewModel } from './useNotices.js';
 
 export const REFRESH_INTERVAL_MS = 5_000;
 
 /** Which lifecycle action holds a container's busy claim. */
-export type LifecycleVerb = 'start' | 'stop' | 'kill' | 'open' | 'terminal' | 'rebuild';
+export type LifecycleVerb =
+  'start' | 'stop' | 'kill' | 'open' | 'terminal' | 'rebuild' | 'remove' | 'close-window';
 
 /**
  * One in-flight action's claim on one container.
@@ -39,6 +46,8 @@ export interface DiscoveryViewModel {
   readonly loading: boolean;
   readonly containers: readonly DevContainer[];
   readonly groups: readonly ContainerGroup[];
+  /** `groups`, split under Running and Stopped for the list's headings. */
+  readonly sections: readonly ContainerSection[];
   readonly dockerOk: boolean;
   readonly engine: EngineChip | undefined;
   /** Why the list is empty while the engine is fine. */
@@ -70,6 +79,10 @@ export interface DiscoveryViewModel {
    * back as the CLI works.
    */
   readonly rebuild: (container: DevContainer) => void;
+  /** Delete a stopped container. Here for the reason every lifecycle verb is: it shares the busy set. */
+  readonly remove: (container: DevContainer) => void;
+  /** Ask the host to close the editor window on this container. */
+  readonly closeWindow: (container: DevContainer) => void;
   /** Whether Build and Rebuild have their tools, and why not when not. */
   readonly buildGate: BuildGate;
   readonly startAll: (containers: readonly DevContainer[]) => void;
@@ -189,7 +202,9 @@ export function useDiscovery(
       // leaves the poll running, which is also what lets its own card show
       // the container going away and coming back. The short verbs keep the
       // guard: a poll landing mid-stop overwrites the row with pre-stop state.
-      const blockPoll = verb !== 'rebuild';
+      // Neither a rebuild (minutes) nor a window close (changes nothing the
+      // poll reads) is worth freezing every other card for.
+      const blockPoll = verb !== 'rebuild' && verb !== 'close-window';
       if (blockPoll) inFlight.current = true;
       try {
         const result = await action();
@@ -243,7 +258,7 @@ export function useDiscovery(
       // Said up front, because the next several minutes look like nothing
       // happening followed by the container disappearing — both of which are
       // the feature working.
-      showInfo(`Rebuilding ${container.name} — this can take a few minutes…`);
+      showInfo(`Rebuilding ${cardTitle(container)} — this can take a few minutes…`);
       void withBusy([container], 'rebuild', () => api.rebuild(container.id));
     },
     [api, showInfo, withBusy],
@@ -259,6 +274,30 @@ export function useDiscovery(
    * its siblings half-started. The failures are collected and reported
    * together.
    */
+  const remove = useCallback(
+    (container: DevContainer) => {
+      if (api === undefined) return;
+      void withBusy([container], 'remove', async (): Promise<ActionResult> => {
+        const result = await api.remove(container.id);
+        if (result.ok) showInfo(`Removed ${containerLabel(container)}.`);
+        return result;
+      });
+    },
+    [api, showInfo, withBusy],
+  );
+
+  const closeWindow = useCallback(
+    (container: DevContainer) => {
+      if (api === undefined) return;
+      void withBusy([container], 'close-window', async (): Promise<ActionResult> => {
+        const result = await api.closeEditorWindow(container.id);
+        if (result.ok) showInfo(`Asked the editor window on ${cardTitle(container)} to close.`);
+        return result;
+      });
+    },
+    [api, showInfo, withBusy],
+  );
+
   const runOnAll = useCallback(
     (containers: readonly DevContainer[], verb: 'start' | 'stop') => {
       if (api === undefined) return;
@@ -311,7 +350,7 @@ export function useDiscovery(
       void withBusy([container], 'open', async (): Promise<ActionResult> => {
         const result = await api.openInEditor(container.id, editorId);
         if (result.ok) {
-          showInfo(`Opening ${container.name}…`);
+          showInfo(`Opening ${cardTitle(container)}…`);
           // The URI is kept on SUCCESS too, not only on failure. "Succeeded"
           // here means the process was spawned, which is a weaker claim than it
           // looks: an editor that does not understand the authority opens an
@@ -345,7 +384,7 @@ export function useDiscovery(
       void withBusy([container], 'terminal', async (): Promise<ActionResult> => {
         const result = await api.openTerminal(container.id, terminalId);
         if (result.ok) {
-          showInfo(`Opening a terminal in ${container.name}…`);
+          showInfo(`Opening a terminal in ${cardTitle(container)}…`);
           return { ok: true };
         }
         rememberFallback(
@@ -388,6 +427,7 @@ export function useDiscovery(
 
   const containers = snapshot?.containers ?? [];
   const groups = groupContainers(containers);
+  const sections = sectionGroups(groups, canStop);
   const engine = snapshot === undefined ? undefined : engineChip(snapshot);
 
   const isBusy = useCallback((id: ContainerId) => busy.some((entry) => entry.id === id), [busy]);
@@ -416,6 +456,7 @@ export function useDiscovery(
     loading: snapshot === undefined,
     containers,
     groups,
+    sections,
     dockerOk: snapshot?.environment.api.ok ?? false,
     engine,
     emptyMessage:
@@ -432,6 +473,8 @@ export function useDiscovery(
     stop,
     kill,
     rebuild,
+    remove,
+    closeWindow,
     startAll,
     stopAll,
     open,

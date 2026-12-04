@@ -2,8 +2,10 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BrowserWindow, app, dialog, session, shell, type WebContents } from 'electron';
+import electronUpdater from 'electron-updater';
 import {
   defaultProjectRoots,
+  canSelfUpdate,
   detectInstallKind,
   resolveProjectRoots,
   withStartupCommand,
@@ -15,10 +17,12 @@ import { FakeDockerBackend } from './docker/fake.js';
 import { shutdownWslServices } from './docker/wsl.js';
 import { readBranches, readWorkingTree, switchBranch } from './git/branches.js';
 import { fakeBranches, fakeGitStatus, fakeSwitchBranch, fakeWorkingTree } from './git/fake.js';
+import { editorWindowsFor, fakeEditorWindows } from './editor/window.js';
 import { readGitStatus } from './git/status.js';
 import { UpdateChecker } from './update/check.js';
-import { fakeUpdatesFromEnv } from './update/fake.js';
+import { fakeInstallerFromEnv, fakeUpdatesFromEnv } from './update/fake.js';
 import { fetchLatestRelease } from './update/github.js';
+import { SelfUpdater } from './update/install.js';
 import { loadPreferences, savePreferences } from './preferences.js';
 
 /**
@@ -336,9 +340,9 @@ void app.whenReady().then(async () => {
    * top" is nonsense advice for a checkout you are editing. It also means
    * `bun run dev`, the fixture runs and CI never contact GitHub.
    *
-   * It CHECKS and does not fetch: nothing here writes to disk, opens a file
-   * with the OS, or reaches any host but GitHub's API. See the note at the top
-   * of src/models/update.ts for why the download was taken back out.
+   * The checker itself only CHECKS: nothing in it writes to disk or opens a
+   * file with the OS. Fetching and installing is the separate `installer`
+   * below, on the install kinds that allow it.
    *
    * The install kind is detected once, here, because none of its inputs can
    * change while the app runs.
@@ -366,9 +370,22 @@ void app.whenReady().then(async () => {
       },
     });
 
+  /**
+   * In-app install, on Windows and for an AppImage only: see `canSelfUpdate`
+   * for why a Mac and a deb are left with the link. `autoUpdater` is a lazy
+   * getter, and it is only touched here: it reads `app-update.yml` out of the
+   * packaged resources, a file a development run does not have.
+   */
+  const installer =
+    fakeInstallerFromEnv(process.env) ??
+    (app.isPackaged && canSelfUpdate(updateIdentity.installKind)
+      ? new SelfUpdater(electronUpdater.autoUpdater)
+      : undefined);
+
   registerIpcHandlers({
     backend,
     updates,
+    ...(installer === undefined ? {} : { installer }),
     // Identity by object, not by URL. A URL comparison invites a
     // near-miss — a frame that merely *claims* the right origin — whereas
     // this is the actual WebContents we created, and nothing else can be it.
@@ -411,6 +428,12 @@ void app.whenReady().then(async () => {
             switchBranch,
           }),
     },
+    // Same switch as the git fixtures, for the same reason: a fixture run must
+    // not close a real window on the developer's desktop.
+    editorWindows:
+      process.env['BOXWARDEN_FAKE_DOCKER'] === '1'
+        ? fakeEditorWindows()
+        : editorWindowsFor(process.platform),
     projects: {
       platform: process.platform,
       roots: () => resolveProjectRoots(preferences.projectRoots, PLATFORM_DEFAULT_ROOTS),

@@ -31,7 +31,7 @@ export function useEditors(api: BoxwardenApi | undefined): EditorsViewModel {
         if (!mounted.current) return;
         setEditors(found);
         // Default to the first editor actually installed rather than to VS Code
-        // unconditionally — on a machine with only Cursor, defaulting to VS Code
+        // unconditionally, on a machine with only Insiders, defaulting to VS Code
         // means every card opens with its primary action disabled.
         const firstAvailable = found.find((editor) => editor.available);
         if (firstAvailable !== undefined) setEditorId(firstAvailable.id);

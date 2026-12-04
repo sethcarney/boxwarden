@@ -201,12 +201,14 @@ Cosign proves that these exact bytes came out of this exact workflow, to
 someone who runs a verify command. That is a strong claim and it is worth
 having.
 
-**The app is deliberately NOT that someone.** For one release it was: it ran
+**The app is deliberately NOT that someone**, including now that it can install
+updates in place on Windows and from an AppImage: that path checks the SHA-512
+in the release manifest and nothing else (see `docs/electron-security.md`). For one release it was: it ran
 the same two checks a careful person would — `sha256sum -c`, then
 `cosign verify-blob --bundle` with `--certificate-identity` and
 `--certificate-oidc-issuer` — over every update it downloaded. That was removed
-along with the in-app download itself
-(`docs/development.md#why-there-is-no-in-app-download`), because the download
+along with the hand-rolled download it belonged to
+(`docs/development.md#how-the-in-app-update-works-and-what-it-replaced`), because the download
 ended at the same installer a browser download does while making
 `tuf-repo-cdn.sigstore.dev` a hard runtime dependency: on a network that blocked
 it, boxwarden refused to install and said so in words a user reads as an
@@ -246,13 +248,15 @@ sets of icons drawn in the renderer, because one of them carries a licence
 obligation rather than only a courtesy.
 
 Both arrive through `react-icons` (MIT), are inlined into the renderer bundle
-by Vite, and are drawn by `src/renderer/components/EditorGlyph.tsx` and
+by Vite, and are drawn by `src/renderer/components/EditorGlyph.tsx`,
+`ActionLabel.tsx` and
 `ClaudeGlyph.tsx`.
 
-| Mark                                          | Set                                                              | Licence                                                                              |
-| --------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| VS Code, VS Code Insiders, the generic window | [VS Code codicons](https://github.com/microsoft/vscode-codicons) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) — **attribution required** |
-| Cursor, Windsurf, Claude                      | [Simple Icons](https://simpleicons.org/)                         | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)                        |
+| Mark                                                                                        | Set                                                              | Licence                                                                             |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| VS Code, VS Code Insiders, the generic window                                               | [VS Code codicons](https://github.com/microsoft/vscode-codicons) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), **attribution required** |
+| The card action icons (open, focus, terminal, start, stop, force stop, remove, more, close) | [VS Code codicons](https://github.com/microsoft/vscode-codicons) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), **attribution required** |
+| Claude, GitHub Copilot, Gemini                                                              | [Simple Icons](https://simpleicons.org/)                         | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)                       |
 
 The codicons row is the one that obliges anything: CC BY 4.0 requires
 attribution wherever the work is redistributed, and boxwarden redistributes

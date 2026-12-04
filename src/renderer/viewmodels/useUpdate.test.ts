@@ -192,4 +192,77 @@ describe('useUpdate', () => {
     // process, and `true` is the footer line's click.
     expect(api.updateStatus).toHaveBeenCalledWith(false);
   });
+
+  describe('installing in place', () => {
+    const withInstall = (install: UpdateStatus['install']): UpdateStatus => ({
+      ...updateAvailable(),
+      ...(install === undefined ? {} : { install }),
+    });
+
+    it('starts the download on the first click, naming nothing', async () => {
+      const api = fakeApi({ update: withInstall({ kind: 'idle' }) });
+      const { result } = renderHook(() => useUpdate(api, NOW, NEVER, NEVER));
+      await waitFor(() => {
+        expect(result.current.panel?.install?.label).toBe('Update to 1.2.0');
+      });
+
+      act(() => {
+        result.current.install();
+      });
+
+      await waitFor(() => {
+        expect(api.downloadUpdate).toHaveBeenCalledWith();
+      });
+      expect(api.installUpdate).not.toHaveBeenCalled();
+    });
+
+    it('restarts into a finished download instead of fetching it again', async () => {
+      const api = fakeApi({ update: withInstall({ kind: 'ready' }) });
+      const { result } = renderHook(() => useUpdate(api, NOW, NEVER, NEVER));
+      await waitFor(() => {
+        expect(result.current.panel?.install?.label).toBe('Restart to update');
+      });
+
+      act(() => {
+        result.current.install();
+      });
+
+      await waitFor(() => {
+        expect(api.installUpdate).toHaveBeenCalledWith();
+      });
+      expect(api.downloadUpdate).not.toHaveBeenCalled();
+    });
+
+    it('does nothing where the copy cannot replace itself', async () => {
+      const api = fakeApi({ update: updateAvailable() });
+      const { result } = renderHook(() => useUpdate(api, NOW, NEVER, NEVER));
+      await waitFor(() => {
+        expect(result.current.panel).toBeDefined();
+      });
+
+      act(() => {
+        result.current.install();
+      });
+
+      expect(api.downloadUpdate).not.toHaveBeenCalled();
+      expect(api.installUpdate).not.toHaveBeenCalled();
+    });
+
+    it('asks for progress while a download is in flight, and stops when it lands', async () => {
+      const api = fakeApi({ update: withInstall({ kind: 'downloading', percent: 10 }) });
+      const { result } = renderHook(() => useUpdate(api, NOW, NEVER, 10));
+      await waitFor(() => {
+        expect(result.current.panel?.install?.label).toBe('Downloading 10%');
+      });
+
+      api.updateStatus.mockResolvedValue(withInstall({ kind: 'ready' }));
+      await waitFor(() => {
+        expect(result.current.panel?.install?.label).toBe('Restart to update');
+      });
+
+      const asked = api.updateStatus.mock.calls.length;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(api.updateStatus.mock.calls.length).toBe(asked);
+    });
+  });
 });

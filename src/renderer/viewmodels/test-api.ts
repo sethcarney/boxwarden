@@ -102,6 +102,8 @@ export interface FakeApi extends BoxwardenApi {
   readonly stop: Mock<(id: ContainerId) => Promise<ActionResult>>;
   readonly kill: Mock<(id: ContainerId) => Promise<ActionResult>>;
   readonly rebuild: Mock<(id: ContainerId) => Promise<ActionResult>>;
+  readonly remove: Mock<(id: ContainerId) => Promise<ActionResult>>;
+  readonly closeEditorWindow: Mock<(id: ContainerId) => Promise<ActionResult>>;
   readonly buildProject: Mock<(id: ProjectId) => Promise<ActionResult>>;
   readonly listEditors: Mock<() => Promise<readonly EditorOption[]>>;
   openInEditor: Mock<(id: ContainerId, editorId: EditorId) => Promise<OpenInEditorResult>>;
@@ -121,6 +123,8 @@ export interface FakeApi extends BoxwardenApi {
   readonly updateStatus: Mock<(force: boolean) => Promise<UpdateStatus>>;
   readonly dismissUpdate: Mock<() => Promise<UpdateStatus>>;
   readonly setUpdateChecks: Mock<(enabled: boolean) => Promise<UpdateStatus>>;
+  readonly downloadUpdate: Mock<() => Promise<UpdateStatus>>;
+  readonly installUpdate: Mock<() => Promise<UpdateStatus>>;
 }
 
 /**
@@ -218,6 +222,10 @@ export function fakeApi(options: FakeApiOptions = {}): FakeApi {
     stop: vi.fn<(id: ContainerId) => Promise<ActionResult>>(() => Promise.resolve({ ok: true })),
     kill: vi.fn<(id: ContainerId) => Promise<ActionResult>>(() => Promise.resolve({ ok: true })),
     rebuild: vi.fn<(id: ContainerId) => Promise<ActionResult>>(() => Promise.resolve({ ok: true })),
+    remove: vi.fn<(id: ContainerId) => Promise<ActionResult>>(() => Promise.resolve({ ok: true })),
+    closeEditorWindow: vi.fn<(id: ContainerId) => Promise<ActionResult>>(() =>
+      Promise.resolve({ ok: true }),
+    ),
     buildProject: vi.fn<(id: ProjectId) => Promise<ActionResult>>(() =>
       Promise.resolve({ ok: true }),
     ),
@@ -271,9 +279,11 @@ export function fakeApi(options: FakeApiOptions = {}): FakeApi {
     setUpdateChecks: vi.fn<(enabled: boolean) => Promise<UpdateStatus>>(() =>
       Promise.resolve(update),
     ),
-    // All three answer with the SAME status the poll does, so a test that
+    // All five answer with the SAME status the poll does, so a test that
     // wants to see a download progress has to say so with `options.update`.
     // A fake that invented a `fetching` state would let a ViewModel test pass
     // against a transition the main process never makes.
+    downloadUpdate: vi.fn<() => Promise<UpdateStatus>>(() => Promise.resolve(update)),
+    installUpdate: vi.fn<() => Promise<UpdateStatus>>(() => Promise.resolve(update)),
   };
 }

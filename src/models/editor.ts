@@ -1,6 +1,6 @@
 import type { BinaryDiscovery } from './discovery.js';
 
-export type KnownEditorId = 'vscode' | 'vscode-insiders' | 'cursor' | 'windsurf';
+export type KnownEditorId = 'vscode' | 'vscode-insiders';
 
 /** Open-ended: a user-configured fork should not require a code change. */
 export type EditorId = KnownEditorId | (string & {});
@@ -23,32 +23,10 @@ export interface EditorTarget {
   readonly displayName: string;
   /** A user override belongs at the front of this list. */
   readonly discovery: readonly EditorDiscovery[];
-  /**
-   * Almost certainly 'vscode-remote' for every VS Code fork. Configurable as
-   * cheap insurance until Phase 4 can verify Cursor and Windsurf empirically —
-   * if neither diverges, this field and `folderUriFlag` should be deleted.
-   */
+  /** `vscode-remote` for both editors in the table. */
   readonly remoteScheme: string;
-  /** Almost certainly '--folder-uri'. Same caveat as `remoteScheme`. */
+  /** `--folder-uri` for both editors in the table. */
   readonly folderUriFlag: string;
-  /**
-   * How this editor spells the `dev-container` authority's SPEC — the part
-   * after the `+`.
-   *
-   * This is the fork divergence `remoteScheme` and `folderUriFlag` were added
-   * as insurance against, and it turned out to be neither of them:
-   *
-   *   - `local-folder` — VS Code. The hex of the `devcontainer.local_folder`
-   *     label, byte for byte. See `authorityFor`.
-   *   - `config-json` — Cursor. The hex of a JSON blob naming the workspace and
-   *     its devcontainer.json (`{settingType,workspacePath,devcontainerPath}`),
-   *     per Cursor's own "Opening Remote Containers via the CLI" docs.
-   *
-   * The two are not interchangeable and the failure is silent: Cursor given VS
-   * Code's spelling cannot resolve the authority and falls back to opening its
-   * default window, which looks exactly like the editor ignoring the flag.
-   */
-  readonly devContainerSpec: 'local-folder' | 'config-json';
 }
 
 /**

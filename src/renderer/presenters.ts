@@ -15,6 +15,7 @@
  */
 
 import type {
+  AgentId,
   BranchListing,
   ClaudeSession,
   ClaudeStatus,
@@ -28,10 +29,13 @@ import type {
   SessionActivity,
   PortBinding,
   SshAgentState,
+  UpdateInstall,
   UpdateInstructions,
   UpdateStatus,
 } from '../models/index.js';
 import {
+  AGENT_IDS,
+  agentName,
   attachedEditorsIn,
   branchSwitchBlockedReason,
   editorDisplayName,
@@ -41,7 +45,7 @@ import {
   treeBlockedReason,
 } from '../models/index.js';
 import type { DiscoverySnapshot } from '../shared/ipc.js';
-import { canExec, describeTarget, relativeTime, runtimeLabel } from './format.js';
+import { canExec, canStop, describeTarget, relativeTime, runtimeLabel } from './format.js';
 
 /**
  * Anything thrown, as a sentence.
@@ -160,6 +164,8 @@ export function openBlockedReason(
 export interface EditorAction {
   readonly label: string;
   readonly title: string;
+  /** Which mark stands in for the label when the buttons are set to icons. */
+  readonly icon: 'open' | 'focus';
 }
 
 export function editorAction(
@@ -172,6 +178,7 @@ export function editorAction(
     return {
       label: dense ? 'Open' : `Open in ${editorName}`,
       title: blocked ?? `Open in ${editorName}`,
+      icon: 'open',
     };
   }
 
@@ -184,6 +191,7 @@ export function editorAction(
       // URI, so this raises the one showing THIS container rather than
       // whatever was last in front.
       `Bring the ${names} window already attached to this container to the front. Nothing new is opened.`,
+    icon: 'focus',
   };
 }
 
@@ -253,11 +261,27 @@ export function scanRootHint(
  * Compose members show their container name: inside a group every card would
  * otherwise share the project's folder name and read as three identical
  * headings. The group header carries the project.
+ *
+ * Every notice and confirmation that names a container uses this too. A dev
+ * container built by the CLI has no name of its own, so Docker invents one
+ * (`dreamy_shannon`), and a message saying "Opening a terminal in
+ * dreamy_shannon" names something that appears nowhere on the card clicked.
  */
 export function cardTitle(container: DevContainer): string {
   return container.labels.composeProject === undefined
     ? projectName(container.localFolder)
     : container.name;
+}
+
+/**
+ * The card heading with the engine's own name beside it, for the one place
+ * that needs both: removing a container. Two containers can share a folder (a
+ * rebuild that left its predecessor behind), and "Remove webapp?" must not be
+ * a guess about which.
+ */
+export function containerLabel(container: DevContainer): string {
+  const title = cardTitle(container);
+  return title === container.name ? title : `${title} (${container.name})`;
 }
 
 /**
@@ -412,8 +436,12 @@ export function branchChip(status: GitStatus | undefined): BranchChip | undefine
   if (status === undefined) return undefined;
 
   switch (status.kind) {
+    // `missing` draws no chip either: a deleted folder has no branch. It is
+    // reported by `folderMissing`, as a state of the card rather than of the
+    // checkout.
     case 'none':
     case 'unknown':
+    case 'missing':
       return undefined;
 
     case 'branch':
@@ -602,50 +630,87 @@ export interface ClaudeBadge {
   readonly tone: 'running' | 'working' | 'unknown';
 }
 
-export function claudeBadge(status: ClaudeStatus | undefined): ClaudeBadge | undefined {
-  if (status === undefined) return undefined;
+/** One badge per agent, so each carries its own mark, count and tone. */
+export interface AgentBadge extends ClaudeBadge {
+  /** Whose badge this is. Undefined on the "could not tell" badge, which is nobody's. */
+  readonly agent: AgentId | undefined;
+}
+
+/** The word on the badge. The full product name is in the tooltip. */
+const AGENT_LABEL: Readonly<Record<AgentId, string>> = {
+  claude: 'Claude',
+  copilot: 'Copilot',
+  codex: 'Codex',
+  gemini: 'Gemini',
+};
+
+/**
+ * Agents `AgentGlyph` has no mark for. In the rows layout a badge is a mark
+ * and a count, so one with no mark has to keep its word or it would be a bare
+ * number that says nothing about what is running.
+ */
+const UNMARKED_AGENTS: readonly AgentId[] = ['codex'];
+
+/**
+ * The agent badges for a container: none, one per agent with a session, or a
+ * single "could not tell".
+ *
+ * A badge per agent rather than one combined badge, because the two questions
+ * a card answers are "is anything in here" and "what". A container running
+ * Claude Code and Copilot CLI side by side reads as two marks, and each
+ * tooltip lists only its own sessions.
+ */
+export function agentBadges(status: ClaudeStatus | undefined): readonly AgentBadge[] {
+  if (status === undefined) return [];
 
   switch (status.kind) {
     case 'not-applicable':
     case 'none':
-      return undefined;
+      return [];
 
     case 'unknown':
-      return {
-        label: 'Claude ?',
-        denseLabel: '?',
-        title: `Could not tell whether Claude Code is running in this container: ${status.reason}`,
-        tone: 'unknown',
-      };
+      return [
+        {
+          agent: undefined,
+          label: 'Agent ?',
+          denseLabel: '?',
+          title: `Could not tell whether a coding agent is running in this container: ${status.reason}`,
+          tone: 'unknown',
+        },
+      ];
 
-    case 'running': {
-      const count = status.sessions.length;
-      const working = isWorking(status);
-      return {
-        // The word only appears when it is TRUE. An idle session reads exactly
-        // as it did before this signal existed, so "working" stays a thing the
-        // eye catches rather than a label every card carries.
-        label: working
-          ? count === 1
-            ? 'Claude · working'
-            : `Claude ×${String(count)} · working`
-          : count === 1
-            ? 'Claude'
-            : `Claude ×${String(count)}`,
-        // Rows layout has room for a mark and a count and nothing else, so the
-        // state rides the TONE there instead of the text.
-        denseLabel: count === 1 ? '' : `×${String(count)}`,
-        title: [
-          count === 1
-            ? 'A Claude Code session is running in this container.'
-            : `${String(count)} Claude Code sessions are running in this container.`,
-          ...status.sessions.map(describeSession),
-          count === 1 ? 'Stopping the container ends it.' : 'Stopping the container ends them.',
-        ].join('\n'),
-        tone: working ? 'working' : 'running',
-      };
-    }
+    case 'running':
+      return AGENT_IDS.flatMap((agent) => {
+        const sessions = status.sessions.filter((session) => session.agent === agent);
+        return sessions.length === 0 ? [] : [agentBadge(agent, sessions)];
+      });
   }
+}
+
+function agentBadge(agent: AgentId, sessions: readonly ClaudeSession[]): AgentBadge {
+  const count = sessions.length;
+  const working = sessions.some((session) => session.activity.kind === 'working');
+  const word = AGENT_LABEL[agent];
+  const counted = count === 1 ? word : `${word} ×${String(count)}`;
+  const name = agentName(agent);
+  return {
+    agent,
+    // The word only appears when it is TRUE. An idle session reads exactly
+    // as it did before this signal existed, so "working" stays a thing the
+    // eye catches rather than a label every card carries.
+    label: working ? `${counted} · working` : counted,
+    // Rows layout has room for a mark and a count and nothing else, so the
+    // state rides the TONE there instead of the text.
+    denseLabel: UNMARKED_AGENTS.includes(agent) ? counted : count === 1 ? '' : `×${String(count)}`,
+    title: [
+      count === 1
+        ? `A ${name} session is running in this container.`
+        : `${String(count)} ${name} sessions are running in this container.`,
+      ...sessions.map(describeSession),
+      count === 1 ? 'Stopping the container ends it.' : 'Stopping the container ends them.',
+    ].join('\n'),
+    tone: working ? 'working' : 'running',
+  };
 }
 
 /**
@@ -778,11 +843,10 @@ export function rebuildAction(
   container: DevContainer,
   gate: BuildGate,
   warning: string | undefined,
-  dense: boolean,
+  _dense: boolean,
 ): RebuildAction {
   // One word in both layouts — unlike Force stop there is no shorter honest
   // spelling, and `dense` stays in the signature so the callers stay uniform.
-  void dense;
   const label = 'Rebuild';
   const blocked =
     gate.reason ??
@@ -841,18 +905,29 @@ export function stopWarning(
   // warning below the fold of a tooltip.
   const working = claude.some(isWorking);
 
+  // Named when every session is the same agent, and listed when they are not:
+  // "3 agent sessions" alone would leave the user guessing which ones.
+  const agents = AGENT_IDS.filter((id) =>
+    claude.some(
+      (status) => status?.kind === 'running' && status.sessions.some((s) => s.agent === id),
+    ),
+  );
+  const [only] = agents;
+  const kind = agents.length === 1 && only !== undefined ? agentName(only) : 'agent';
+  const which = agents.length > 1 ? ` (${agents.map(agentName).join(', ')})` : '';
+
   if (sessions === 1) {
     lines.push(
       working
-        ? 'A Claude Code session is working in here right now. Stopping ends it mid-task.'
-        : 'A Claude Code session is running in here. Stopping ends it.',
+        ? `A ${kind} session is working in here right now. Stopping ends it mid-task.`
+        : `A ${kind} session is running in here. Stopping ends it.`,
     );
   }
   if (sessions > 1) {
     lines.push(
       working
-        ? `${String(sessions)} Claude Code sessions are running in here and at least one is working right now. Stopping ends them mid-task.`
-        : `${String(sessions)} Claude Code sessions are running in here. Stopping ends them.`,
+        ? `${String(sessions)} ${kind} sessions${which} are running in here and at least one is working right now. Stopping ends them mid-task.`
+        : `${String(sessions)} ${kind} sessions${which} are running in here. Stopping ends them.`,
     );
   }
 
@@ -965,6 +1040,73 @@ export interface UpdatePanel {
    */
   readonly link: { readonly label: string; readonly url: string } | undefined;
   readonly releaseUrl: string;
+  /**
+   * The in-app install, on a copy that can replace itself. Undefined on a Mac,
+   * a deb and a development build, where the link and the steps are the path.
+   */
+  readonly install: UpdateInstallPanel | undefined;
+  /**
+   * Set when the steps are the fallback rather than the path: the banner folds
+   * them under this label. Undefined shows them in full, which is the answer
+   * where there is no button and also after the button has failed.
+   */
+  readonly manualSummary: string | undefined;
+}
+
+/** One button, and what is known about the download behind it. */
+export interface UpdateInstallPanel {
+  readonly label: string;
+  /** True while a download is in flight: the click has nothing left to do. */
+  readonly disabled: boolean;
+  /** 0 to 100 while downloading, for the progress bar. */
+  readonly percent: number | undefined;
+  /** What the button will do, or what went wrong the last time it was tried. */
+  readonly note: string;
+  readonly failed: boolean;
+}
+
+/**
+ * The install button for each arm of `UpdateInstall`.
+ *
+ * Four arms, four different labels, because the one click means four
+ * different things. `failed` keeps a button: the usual cause is a dropped
+ * connection, and trying again is the first thing anyone wants.
+ */
+export function updateInstallPanel(install: UpdateInstall, version: string): UpdateInstallPanel {
+  switch (install.kind) {
+    case 'idle':
+      return {
+        label: `Update to ${version}`,
+        disabled: false,
+        percent: undefined,
+        note: 'Downloads in the background. Nothing is installed until you restart.',
+        failed: false,
+      };
+    case 'downloading':
+      return {
+        label: `Downloading ${String(install.percent)}%`,
+        disabled: true,
+        percent: install.percent,
+        note: 'You can keep working while it downloads.',
+        failed: false,
+      };
+    case 'ready':
+      return {
+        label: 'Restart to update',
+        disabled: false,
+        percent: undefined,
+        note: `${version} is downloaded and checked. It installs when you restart, or the next time you quit.`,
+        failed: false,
+      };
+    case 'failed':
+      return {
+        label: 'Try again',
+        disabled: false,
+        percent: undefined,
+        note: `The update could not be installed automatically: ${install.message.replace(/\.$/, '')}. You can try again, or install it yourself with the steps below.`,
+        failed: true,
+      };
+  }
 }
 
 /**
@@ -984,6 +1126,9 @@ export function updatePanel(
   const { release, asset, instructions, dismissed } = status.outcome;
   if (dismissed && !revealed) return undefined;
 
+  const install =
+    status.install === undefined ? undefined : updateInstallPanel(status.install, release.version);
+
   const published =
     release.publishedAt === undefined
       ? ''
@@ -997,13 +1142,19 @@ export function updatePanel(
     // install is a Gatekeeper or SmartScreen warning — that warning is what
     // `instructions` prepares the user for, and it is the honest thing to lead
     // them towards rather than a claim about what boxwarden checked.
-    detail: `You are running ${status.currentVersion}.${published} Downloading and installing it is your click — see the steps below.`,
+    detail:
+      install === undefined
+        ? `You are running ${status.currentVersion}.${published} Downloading and installing it is your click: see the steps below.`
+        : `You are running ${status.currentVersion}.${published}`,
     instructions,
     link:
       asset === undefined
         ? undefined
         : { label: `${asset.name}${formatSize(asset.size)}`, url: asset.url },
     releaseUrl: release.url,
+    install,
+    manualSummary:
+      install === undefined || install.failed ? undefined : 'Install it yourself instead',
   };
 }
 
@@ -1065,4 +1216,97 @@ export function updateSummary(status: UpdateStatus, now: number): UpdateSummary 
           : `${checked} Click to see how to install it.`,
       };
   }
+}
+
+/**
+ * What a card says when its workspace folder is no longer on disk.
+ *
+ * A container outlives the repository it was built from: delete the folder and
+ * Docker goes on listing the container exactly as before, so the list looks
+ * current while carrying something that can never be opened again. This is the
+ * one reading that can tell, `GitStatus.missing`, from the host-folder poll.
+ *
+ * "Not found", not "deleted": an unplugged drive and an unmounted share look
+ * the same from here, and the card's next offer is to remove the container.
+ * The wording has to leave room for the reader to know better.
+ */
+export interface FolderMissing {
+  readonly chip: string;
+  readonly title: string;
+  readonly note: string;
+}
+
+export function folderMissing(git: GitStatus | undefined): FolderMissing | undefined {
+  if (git?.kind !== 'missing') return undefined;
+  return {
+    chip: 'Folder not found',
+    title:
+      'The folder this container was built from is not on disk any more. It may have been deleted or moved, or it is on a drive that is not connected.',
+    note: 'The workspace folder is gone, so there is nothing for an editor to open. If you deleted the project, remove the container too.',
+  };
+}
+
+/**
+ * The Remove action: what it says, why it is off, and what it asks before it
+ * acts.
+ *
+ * Offered on every container that is not running, and PROMOTED to the card's
+ * primary slot when the folder is missing, that is the case it exists for.
+ * A running container is disabled with the reason rather than hidden: the
+ * answer to "where is Remove?" should be "stop it first", on the button.
+ *
+ * `confirm` is the sentence the confirmation shows. It names the container
+ * and says what survives, because the second click is the only thing between
+ * the user and a deletion.
+ */
+export interface RemoveAction {
+  readonly label: string;
+  readonly title: string;
+  readonly disabledReason?: string;
+  readonly confirm: string;
+}
+
+export function removeAction(container: DevContainer): RemoveAction {
+  const label = 'Remove container';
+  const confirm = `Remove ${containerLabel(container)}? The container and anything written inside it are deleted. The workspace folder and named volumes are kept.`;
+
+  if (canStop(container.runtime)) {
+    const disabledReason = 'Stop this container first. A running container is never removed.';
+    return { label, title: disabledReason, disabledReason, confirm };
+  }
+
+  return {
+    label,
+    title:
+      'Delete this container from the engine. The workspace folder and named volumes are kept.',
+    confirm,
+  };
+}
+
+/**
+ * The Close-window action.
+ *
+ * Always offered, attached or not: the moment it is wanted most is AFTER a
+ * force stop, when the container is gone, the process table with it, and the
+ * window is still sitting there reporting the loss. Gating it on the
+ * attachment badge would hide it exactly then.
+ */
+export interface CloseWindowAction {
+  readonly label: string;
+  readonly title: string;
+  readonly disabledReason?: string;
+}
+
+export function closeWindowAction(container: DevContainer): CloseWindowAction {
+  const label = 'Close VS Code window';
+  if (container.workspaceFolder === undefined) {
+    const disabledReason =
+      'This container does not record which folder it opens, so its window cannot be told apart from any other.';
+    return { label, title: disabledReason, disabledReason };
+  }
+  return {
+    label,
+    title:
+      'Ask the VS Code window on this container to close, the way its own close button would. It still prompts for unsaved files. Found by window title, so a customised title is not matched.',
+  };
 }

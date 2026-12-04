@@ -81,6 +81,50 @@ export function groupContainers(containers: readonly DevContainer[]): readonly C
  * do, and disabling the button because it is partially satisfied would leave
  * the user with no way to finish the job except clicking into each card.
  */
+/** A heading's worth of groups: what is up, then what is not. */
+export interface ContainerSection {
+  readonly key: 'running' | 'stopped';
+  readonly label: string;
+  /** Containers, not groups, the number a person would count on screen. */
+  readonly count: number;
+  readonly groups: readonly ContainerGroup[];
+}
+
+/**
+ * Split the folded list under "Running" and "Stopped".
+ *
+ * A compose project counts as running while ANY member is: it renders as one
+ * frame, and splitting a workspace from its database across two headings
+ * would undo the grouping that frame exists for. `isLive` is passed in for the
+ * reason `groupCanStop` takes its predicate, the rule for "up" belongs to
+ * `format.ts`, and a second copy here would drift.
+ *
+ * An empty section is omitted, so a machine with nothing stopped shows no
+ * "Stopped" heading over nothing.
+ */
+export function sectionGroups(
+  groups: readonly ContainerGroup[],
+  isLive: (runtime: DevContainer['runtime']) => boolean,
+): readonly ContainerSection[] {
+  const running: ContainerGroup[] = [];
+  const stopped: ContainerGroup[] = [];
+  for (const group of groups) {
+    (groupMembers(group).some((member) => isLive(member.runtime)) ? running : stopped).push(group);
+  }
+
+  const count = (list: readonly ContainerGroup[]) =>
+    list.reduce((total, group) => total + groupMembers(group).length, 0);
+
+  const sections: ContainerSection[] = [];
+  if (running.length > 0) {
+    sections.push({ key: 'running', label: 'Running', count: count(running), groups: running });
+  }
+  if (stopped.length > 0) {
+    sections.push({ key: 'stopped', label: 'Stopped', count: count(stopped), groups: stopped });
+  }
+  return sections;
+}
+
 export function groupCanStart(
   members: readonly DevContainer[],
   canStart: (runtime: DevContainer['runtime']) => boolean,

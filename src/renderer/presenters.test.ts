@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { BranchListing, ClaudeStatus, EngineId } from '../models/index.js';
+import type { BranchListing, ClaudeStatus, EngineId, UpdateInstall } from '../models/index.js';
 import { devContainer, unresolvedContainer } from './test-fixtures.js';
 import {
   branchChip,
+  closeWindowAction,
+  folderMissing,
+  removeAction,
   branchMenu,
-  claudeBadge,
+  agentBadges,
   editorAction,
   killAction,
   devcontainerBuildGate,
@@ -107,8 +110,8 @@ describe('openBlockedReason', () => {
   });
 
   it('blames the machine when the editor is missing, and names it', () => {
-    expect(openBlockedReason(devContainer(), false, 'Cursor')).toBe(
-      'Cursor was not found on this machine.',
+    expect(openBlockedReason(devContainer(), false, 'VS Code Insiders')).toBe(
+      'VS Code Insiders was not found on this machine.',
     );
   });
 });
@@ -272,7 +275,64 @@ describe('branchChip', () => {
   });
 });
 
-describe('claudeBadge', () => {
+/** The first badge: every case below but the mixed one has a single agent. */
+const claudeBadge = (status: ClaudeStatus | undefined) => agentBadges(status)[0];
+
+describe('agentBadges', () => {
+  it('draws one badge per agent, in a fixed order, each counting only its own sessions', () => {
+    const session = (agent: 'claude' | 'copilot', pid: number, working = false) => ({
+      agent,
+      pid,
+      command: agent,
+      activity: working
+        ? ({ kind: 'working', signal: 'cpu' } as const)
+        : ({ kind: 'idle' } as const),
+    });
+    const badges = agentBadges({
+      kind: 'running',
+      sessions: [session('copilot', 20, true), session('claude', 10), session('claude', 11)],
+    });
+
+    expect(badges.map((badge) => [badge.agent, badge.label, badge.tone])).toEqual([
+      ['claude', 'Claude ×2', 'running'],
+      ['copilot', 'Copilot · working', 'working'],
+    ]);
+    expect(badges[1]?.title).toContain('GitHub Copilot CLI');
+    expect(badges[1]?.title).not.toContain('pid 10');
+  });
+
+  /** Codex has no mark, so in the rows layout its badge has to keep the word. */
+  it('keeps the word in the dense label for an agent that has no mark', () => {
+    const [badge] = agentBadges({
+      kind: 'running',
+      sessions: [{ agent: 'codex', pid: 5, command: 'codex', activity: { kind: 'idle' } }],
+    });
+    expect(badge?.denseLabel).toBe('Codex');
+  });
+
+  it('names the agents in the stop warning when they differ', () => {
+    const warning = stopWarning([
+      {
+        kind: 'running',
+        sessions: [
+          { agent: 'claude', pid: 1, command: 'claude', activity: { kind: 'idle' } },
+          { agent: 'copilot', pid: 2, command: 'copilot', activity: { kind: 'idle' } },
+        ],
+      },
+    ]);
+    expect(warning).toContain('2 agent sessions (Claude Code, GitHub Copilot CLI)');
+  });
+
+  it('names the one agent in the stop warning when there is only one', () => {
+    const warning = stopWarning([
+      {
+        kind: 'running',
+        sessions: [{ agent: 'copilot', pid: 2, command: 'copilot', activity: { kind: 'idle' } }],
+      },
+    ]);
+    expect(warning).toContain('A GitHub Copilot CLI session is running in here.');
+  });
+
   it('has no badge for a container with nothing running, or one not yet polled', () => {
     expect(claudeBadge({ kind: 'none' })).toBeUndefined();
     expect(claudeBadge({ kind: 'not-applicable' })).toBeUndefined();
@@ -283,7 +343,13 @@ describe('claudeBadge', () => {
     const badge = claudeBadge({
       kind: 'running',
       sessions: [
-        { pid: 412, command: 'claude', activity: { kind: 'idle' }, elapsed: '1h12m33.0s' },
+        {
+          agent: 'claude',
+          pid: 412,
+          command: 'claude',
+          activity: { kind: 'idle' },
+          elapsed: '1h12m33.0s',
+        },
       ],
     });
     expect(badge?.label).toBe('Claude');
@@ -296,8 +362,20 @@ describe('claudeBadge', () => {
     const badge = claudeBadge({
       kind: 'running',
       sessions: [
-        { pid: 412, command: 'claude', activity: { kind: 'idle' }, elapsed: '1h12m33.0s' },
-        { pid: 907, command: 'claude', activity: { kind: 'idle' }, elapsed: '4m8.0s' },
+        {
+          agent: 'claude',
+          pid: 412,
+          command: 'claude',
+          activity: { kind: 'idle' },
+          elapsed: '1h12m33.0s',
+        },
+        {
+          agent: 'claude',
+          pid: 907,
+          command: 'claude',
+          activity: { kind: 'idle' },
+          elapsed: '4m8.0s',
+        },
       ],
     });
     expect(badge?.label).toBe('Claude ×2');
@@ -318,21 +396,37 @@ describe('claudeBadge', () => {
     expect(
       claudeBadge({
         kind: 'running',
-        sessions: [{ pid: 1, command: 'claude', activity: { kind: 'idle' }, elapsed: '4m8.0s' }],
+        sessions: [
+          {
+            agent: 'claude',
+            pid: 1,
+            command: 'claude',
+            activity: { kind: 'idle' },
+            elapsed: '4m8.0s',
+          },
+        ],
       })?.title,
     ).toContain('up 4m8.0s');
 
     expect(
       claudeBadge({
         kind: 'running',
-        sessions: [{ pid: 1, command: 'claude', activity: { kind: 'idle' }, startTime: '10:31' }],
+        sessions: [
+          {
+            agent: 'claude',
+            pid: 1,
+            command: 'claude',
+            activity: { kind: 'idle' },
+            startTime: '10:31',
+          },
+        ],
       })?.title,
     ).toContain('since 10:31');
 
     expect(
       claudeBadge({
         kind: 'running',
-        sessions: [{ pid: 1, command: 'claude', activity: { kind: 'idle' } }],
+        sessions: [{ agent: 'claude', pid: 1, command: 'claude', activity: { kind: 'idle' } }],
       })?.title,
     ).toContain('uptime not reported');
   });
@@ -343,7 +437,7 @@ describe('claudeBadge', () => {
    */
   it('shows an uncertain badge, with the reason, when the check failed', () => {
     const badge = claudeBadge({ kind: 'unknown', reason: 'connect ENOENT /var/run/docker.sock' });
-    expect(badge?.label).toBe('Claude ?');
+    expect(badge?.label).toBe('Agent ?');
     expect(badge?.denseLabel).toBe('?');
     expect(badge?.tone).toBe('unknown');
     expect(badge?.title).toContain('connect ENOENT');
@@ -442,18 +536,24 @@ describe('stopWarning', () => {
   /** The compose case: "Stop all" reaches services whose cards nobody read. */
   it('aggregates across a group and pluralises', () => {
     const one: readonly (ClaudeStatus | undefined)[] = [
-      { kind: 'running', sessions: [{ pid: 1, command: 'claude', activity: { kind: 'idle' } }] },
+      {
+        kind: 'running',
+        sessions: [{ agent: 'claude', pid: 1, command: 'claude', activity: { kind: 'idle' } }],
+      },
       { kind: 'none' },
     ];
     expect(stopWarning(one)).toBe('A Claude Code session is running in here. Stopping ends it.');
 
     const several: readonly (ClaudeStatus | undefined)[] = [
-      { kind: 'running', sessions: [{ pid: 1, command: 'claude', activity: { kind: 'idle' } }] },
+      {
+        kind: 'running',
+        sessions: [{ agent: 'claude', pid: 1, command: 'claude', activity: { kind: 'idle' } }],
+      },
       {
         kind: 'running',
         sessions: [
-          { pid: 2, command: 'claude', activity: { kind: 'idle' } },
-          { pid: 3, command: 'claude', activity: { kind: 'idle' } },
+          { agent: 'claude', pid: 2, command: 'claude', activity: { kind: 'idle' } },
+          { agent: 'claude', pid: 3, command: 'claude', activity: { kind: 'idle' } },
         ],
       },
     ];
@@ -476,14 +576,19 @@ describe('stopWarning and the editor', () => {
   });
 
   it('names every attached editor', () => {
-    expect(stopWarning([], [{ kind: 'attached', editors: ['cursor', 'vscode'] }])).toContain(
-      'Cursor and VS Code',
-    );
+    expect(
+      stopWarning([], [{ kind: 'attached', editors: ['vscode-insiders', 'vscode'] }]),
+    ).toContain('VS Code Insiders and VS Code');
   });
 
   it('carries both warnings at once, since Stop does both things', () => {
     const warning = stopWarning(
-      [{ kind: 'running', sessions: [{ pid: 1, command: 'claude', activity: { kind: 'idle' } }] }],
+      [
+        {
+          kind: 'running',
+          sessions: [{ agent: 'claude', pid: 1, command: 'claude', activity: { kind: 'idle' } }],
+        },
+      ],
       [{ kind: 'attached', editors: ['vscode'] }],
     );
     expect(warning).toContain('Claude Code session');
@@ -526,11 +631,11 @@ describe('editorBadge', () => {
    * some editor".
    */
   it('carries every attached flavour, and its name, for the rows layout', () => {
-    const badge = editorBadge({ kind: 'attached', editors: ['vscode', 'cursor'] });
-    expect(badge?.editors).toEqual(['vscode', 'cursor']);
+    const badge = editorBadge({ kind: 'attached', editors: ['vscode', 'vscode-insiders'] });
+    expect(badge?.editors).toEqual(['vscode', 'vscode-insiders']);
     // The names stay in the text the badge renders and announces — the marks
     // carry no <title> of their own, see EditorGlyph.
-    expect(badge?.label).toBe('VS Code, Cursor');
+    expect(badge?.label).toBe('VS Code, VS Code Insiders');
   });
 
   /**
@@ -588,15 +693,15 @@ describe('editorAction', () => {
 
   it('names the attached editor, which need not be the chosen one', () => {
     // The badge reports what is running in the container; the button spawns
-    // the editor the user picked in the header. A Cursor server left running
-    // in a container is exactly when saying "the Cursor window" matters.
+    // the editor the user picked in the header. An Insiders server left running
+    // in a container is exactly when saying "the Insiders window" matters.
     const action = editorAction(
-      { kind: 'attached', editors: ['cursor'] },
+      { kind: 'attached', editors: ['vscode-insiders'] },
       'VS Code',
       undefined,
       false,
     );
-    expect(action.title).toContain('Cursor');
+    expect(action.title).toContain('VS Code Insiders');
   });
 
   it('shortens the label for the rows layout, keeping the full text in the title', () => {
@@ -649,6 +754,46 @@ describe('updatePanel', () => {
     expect(detail).toContain('your click');
     expect(detail).not.toContain('unsigned');
     expect(detail).not.toContain('boxwarden can fetch');
+  });
+
+  it('has no install button, and shows the steps in full, on a copy that cannot replace itself', () => {
+    const panel = updatePanel(updateAvailable(), NOW, false);
+    expect(panel?.install).toBeUndefined();
+    expect(panel?.manualSummary).toBeUndefined();
+  });
+
+  describe('on a copy that can install the update itself', () => {
+    const withInstall = (install: UpdateInstall) =>
+      updatePanel({ ...updateAvailable(), install }, NOW, false);
+
+    it('offers the update, and folds the manual steps away as the fallback', () => {
+      const panel = withInstall({ kind: 'idle' });
+      expect(panel?.install?.label).toBe('Update to 1.2.0');
+      expect(panel?.install?.disabled).toBe(false);
+      expect(panel?.manualSummary).toBe('Install it yourself instead');
+      expect(panel?.detail).not.toContain('your click');
+    });
+
+    it('shows how far a download has got, on a button that cannot be clicked twice', () => {
+      const install = withInstall({ kind: 'downloading', percent: 37 })?.install;
+      expect(install?.label).toBe('Downloading 37%');
+      expect(install?.percent).toBe(37);
+      expect(install?.disabled).toBe(true);
+    });
+
+    it('offers the restart once the download is on disk', () => {
+      const install = withInstall({ kind: 'ready' })?.install;
+      expect(install?.label).toBe('Restart to update');
+      expect(install?.note).toContain('next time you quit');
+    });
+
+    it('says why it failed, offers another try, and unfolds the steps', () => {
+      const panel = withInstall({ kind: 'failed', message: 'sha512 checksum mismatch' });
+      expect(panel?.install?.label).toBe('Try again');
+      expect(panel?.install?.failed).toBe(true);
+      expect(panel?.install?.note).toContain('sha512 checksum mismatch');
+      expect(panel?.manualSummary).toBeUndefined();
+    });
   });
 
   it('is nothing at all for every arm that is not an available update', () => {
@@ -950,5 +1095,54 @@ describe('branchMenu', () => {
     expect(view.kind).toBe('unavailable');
     if (view.kind !== 'unavailable') return;
     expect(view.reason).toContain('no local branches');
+  });
+
+  describe('folderMissing', () => {
+    it('speaks only for a folder that is gone', () => {
+      expect(folderMissing({ kind: 'missing' })?.chip).toBe('Folder not found');
+      expect(folderMissing({ kind: 'none' })).toBeUndefined();
+      expect(folderMissing({ kind: 'unknown', reason: 'timed out' })).toBeUndefined();
+      expect(folderMissing(undefined)).toBeUndefined();
+    });
+
+    it('draws no branch chip for a folder that is gone', () => {
+      expect(branchChip({ kind: 'missing' })).toBeUndefined();
+    });
+  });
+
+  describe('removeAction', () => {
+    it('is disabled on a running container, with the reason as its title', () => {
+      const action = removeAction(devContainer());
+      expect(action.disabledReason).toContain('Stop this container first');
+      expect(action.title).toBe(action.disabledReason);
+    });
+
+    it('is offered on a stopped one and says what survives', () => {
+      const action = removeAction(
+        devContainer({
+          runtime: { state: 'exited', exitCode: 0, finishedAt: new Date('2026-08-01T11:00:00Z') },
+        }),
+      );
+      expect(action.disabledReason).toBeUndefined();
+      expect(action.title).toContain('named volumes are kept');
+    });
+
+    it('names the container in the confirmation', () => {
+      const container = devContainer();
+      expect(removeAction(container).confirm).toContain(container.name);
+    });
+  });
+
+  describe('closeWindowAction', () => {
+    it('is offered whenever the workspace folder is known', () => {
+      expect(closeWindowAction(devContainer()).disabledReason).toBeUndefined();
+    });
+
+    /** The title match needs the folder name; without it any window could match. */
+    it('is disabled with the reason when the container records no workspace folder', () => {
+      const { workspaceFolder: _dropped, ...rest } = devContainer();
+      const action = closeWindowAction(rest);
+      expect(action.disabledReason).toContain('cannot be told apart');
+    });
   });
 });

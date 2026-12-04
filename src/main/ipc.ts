@@ -18,11 +18,13 @@ import type {
 } from '../models/index.js';
 import {
   adviseEnvironment,
+  closeWindowRefusal,
   containerSettingsKey,
   containersMissingAgentSocket,
   enginesFrom,
   hostPlatform,
   parseEngineSelection,
+  planWindowClose,
   readableHostFolder,
 } from '../models/index.js';
 import { IPC } from '../shared/ipc.js';
@@ -42,7 +44,8 @@ import type { DockerBackend } from './docker/backend.js';
 import { EDITOR_TARGETS, editorTarget } from './editor/targets.js';
 import { resolveEditor } from './editor/resolve.js';
 import { launchEditor } from './editor/launch.js';
-import { cursorDevContainerUri, devContainerUri, folderUri } from './editor/uri.js';
+import type { EditorWindowsContext } from './editor/window.js';
+import { devContainerUri, folderUri } from './editor/uri.js';
 import { scanForProjects } from './projects/scan.js';
 import { devcontainerUpInvocation, parseUpOutcome } from './devcontainer/command.js';
 import { probeDevcontainerCli } from './devcontainer/resolve.js';
@@ -58,6 +61,7 @@ import { launchTerminal } from './terminal/launch.js';
 import { resolveContainerCli, resolveTerminal } from './terminal/resolve.js';
 import { terminalsFor, terminalTarget } from './terminal/targets.js';
 import type { UpdatesContext } from './update/check.js';
+import type { UpdateInstaller } from './update/install.js';
 
 /**
  * Registering the handlers needs the backend and a way to recognise our own
@@ -92,6 +96,9 @@ export interface IpcContext {
   /** How a workspace folder's checkout is read. A seam so the fixtures can fake it. */
   readonly git: GitContext;
 
+  /** How the host's editor windows are listed and closed. A seam so the fixtures can fake it. */
+  readonly editorWindows: EditorWindowsContext;
+
   /**
    * The daily release check.
    *
@@ -100,6 +107,15 @@ export interface IpcContext {
    * live, and the checker knows nothing about IPC.
    */
   readonly updates: UpdatesContext;
+
+  /**
+   * In-app install, where the install kind allows it.
+   *
+   * Absent on a Mac, a deb and a development build. Absent is the whole
+   * answer there: the two install verbs then change nothing, and no status
+   * carries an `install` field for the banner to draw a button from.
+   */
+  readonly installer?: UpdateInstaller;
 }
 
 /**
@@ -349,6 +365,62 @@ export function registerIpcHandlers(context: IpcContext): void {
     (message) => ({ ok: false, message }),
   );
 
+  handle<ActionResult>(
+    IPC.remove,
+    async (rawId) => {
+      const container = known.get(rawId as ContainerId);
+      if (container === undefined) {
+        return {
+          ok: false,
+          message: 'That container is no longer in the last scan. Refresh and try again.',
+        };
+      }
+      // Refused here rather than left to the engine's own error: this is the
+      // one destructive verb, and "stop it first" is a clearer sentence than
+      // whatever the daemon words it as. There is no force flag to reach for.
+      if (container.runtime.state === 'running' || container.runtime.state === 'paused') {
+        return {
+          ok: false,
+          message: `${container.name} is still running. Stop it first, then remove it.`,
+        };
+      }
+      await context.backend.remove(container.id);
+      known.delete(container.id);
+      return { ok: true };
+    },
+    (message) => ({ ok: false, message }),
+  );
+
+  handle<ActionResult>(
+    IPC.closeEditorWindow,
+    async (rawId) => {
+      const container = known.get(rawId as ContainerId);
+      if (container === undefined) {
+        return {
+          ok: false,
+          message: 'That container is no longer in the last scan. Refresh and try again.',
+        };
+      }
+      if (container.workspaceFolder === undefined) {
+        return {
+          ok: false,
+          message:
+            'This container does not say which folder it opens, so there is no window title to look for.',
+        };
+      }
+
+      const listed = await context.editorWindows.list();
+      if (!listed.ok) return { ok: false, message: listed.message };
+
+      const plan = planWindowClose(listed.windows, container.workspaceFolder);
+      if (plan.kind !== 'close') {
+        return { ok: false, message: closeWindowRefusal(plan, container.name) };
+      }
+      return await context.editorWindows.close(plan.window);
+    },
+    (message) => ({ ok: false, message }),
+  );
+
   handle<readonly EditorOption[]>(
     IPC.listEditors,
     async () => {
@@ -359,7 +431,7 @@ export function registerIpcHandlers(context: IpcContext): void {
         available: entry.ok,
         // The resolver already knows both of these and used to drop them on the
         // floor here. Carrying them is what lets the setup page say WHICH
-        // `cursor` it found — see the note on EditorOption.
+        // `code` it found, see the note on EditorOption.
         ...(entry.ok ? { binaryPath: entry.binaryPath, via: entry.via } : {}),
       }));
     },
@@ -387,11 +459,6 @@ export function registerIpcHandlers(context: IpcContext): void {
         };
       }
 
-      // The EDITOR is resolved before the URI, and that ordering is the fix for
-      // a real bug: the two VS Code-family forks do not agree on how the
-      // `dev-container` authority is spelled, so a URI built before the target
-      // was known was VS Code's spelling handed to everyone. See
-      // `EditorTarget.devContainerSpec`.
       const target = editorTarget(String(rawEditorId));
       if (target === undefined) {
         return {
@@ -401,37 +468,8 @@ export function registerIpcHandlers(context: IpcContext): void {
         };
       }
 
-      let uri: string | undefined;
-      if (target.devContainerSpec === 'config-json') {
-        // Cursor resolves the container from its CONFIG, so it needs the
-        // devcontainer.json path as well as the workspace. Both labels are
-        // written side by side by the same extension, but a container built
-        // some other way may carry only the first.
-        const devcontainerPath = container.labels.configFileRaw;
-        if (devcontainerPath === undefined || devcontainerPath.trim() === '') {
-          return {
-            ok: false,
-            code: 'unresolved-host-path',
-            message: `${target.displayName} needs the path of this container's devcontainer.json, and it carries no devcontainer.config_file label. VS Code does not need it, so opening in VS Code still works.`,
-          };
-        }
-
-        uri = cursorDevContainerUri(
-          {
-            workspacePath: container.labels.localFolderRaw,
-            devcontainerPath,
-            // A workspace inside a distro needs the nested `@wsl+<distro>`
-            // authority — the paths in the spec are Linux paths.
-            ...(container.localFolder.kind === 'wsl'
-              ? { distro: container.localFolder.distro }
-              : {}),
-          },
-          container.workspaceFolder,
-        );
-      } else {
-        // The RAW label, not the parsed path — see src/main/editor/uri.ts.
-        uri = devContainerUri(container.labels.localFolderRaw, container.workspaceFolder);
-      }
+      // The RAW label, not the parsed path, see src/main/editor/uri.ts.
+      const uri = devContainerUri(container.labels.localFolderRaw, container.workspaceFolder);
 
       if (uri === undefined) {
         return {
@@ -1112,13 +1150,25 @@ export function registerIpcHandlers(context: IpcContext): void {
     outcome: { kind: 'failed', message },
   });
 
+  /**
+   * Attach where an in-app install has got to, on the one arm that has one.
+   *
+   * Done here rather than in the checker because the two are different
+   * machines: the checker folds a release against preferences and is re-folded
+   * on every ask, while a download is process state that outlives each answer.
+   */
+  const withInstall = (status: UpdateStatus): UpdateStatus =>
+    context.installer === undefined || status.outcome.kind !== 'available'
+      ? status
+      : { ...status, install: context.installer.state() };
+
   handle<UpdateStatus>(
     IPC.updateStatus,
     // The single boolean the renderer supplies in this feature. It skips a
     // timestamp comparison on a URL that is a constant in the models layer —
     // it cannot name a host, and it cannot re-enable a check the user turned
     // off.
-    (force) => context.updates.status(force === true),
+    async (force) => withInstall(await context.updates.status(force === true)),
     updateFailure,
   );
 
@@ -1126,13 +1176,37 @@ export function registerIpcHandlers(context: IpcContext): void {
     IPC.dismissUpdate,
     // No argument: which version was dismissed is the main process's own last
     // answer, not something the renderer gets to name.
-    () => context.updates.dismiss(),
+    async () => withInstall(await context.updates.dismiss()),
     updateFailure,
   );
 
   handle<UpdateStatus>(
     IPC.setUpdateChecks,
-    (enabled) => context.updates.setEnabled(enabled === true),
+    async (enabled) => withInstall(await context.updates.setEnabled(enabled === true)),
+    updateFailure,
+  );
+
+  handle<UpdateStatus>(
+    IPC.downloadUpdate,
+    // Gated on this process's own status: a download starts only while an
+    // update is actually on offer, whatever the renderer believes.
+    async () => {
+      const status = await context.updates.status(false);
+      if (status.outcome.kind === 'available') context.installer?.download();
+      return withInstall(status);
+    },
+    updateFailure,
+  );
+
+  handle<UpdateStatus>(
+    IPC.installUpdate,
+    // `install` is itself a no-op unless a download finished and passed its
+    // hash check. On success the app quits, and this answer is never read.
+    async () => {
+      const status = await context.updates.status(false);
+      context.installer?.install();
+      return withInstall(status);
+    },
     updateFailure,
   );
 }

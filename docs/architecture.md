@@ -263,8 +263,8 @@ feature rests on.
   they are why the user is looking at the window, `info` starts folded
   (`renderer/advisories.ts`, `startsExpanded`).
 - **Hiding** takes the card off the main screen and persists, keyed on
-  `Advice.id`. The advisory is still computed, still counted in the header, and
-  still listed in full on the **setup page** — reachable from the header
+  `Advice.id`. The advisory is still computed, still counted in the sidebar, and
+  still listed in full on the **setup page**, reachable from the sidebar
   whether or not anything is wrong.
 
 Three things follow, and each is pinned by a test:
@@ -276,7 +276,7 @@ Three things follow, and each is pinned by a test:
   advisory comes and goes — a distro is started, an engine restarted — and
   pruning on load would un-hide it the first time the machine was briefly
   healthy.
-- **The header counts active advisories and the tooltip accounts for the hidden
+- **The sidebar counts active advisories and the tooltip accounts for the hidden
   ones.** A count of zero on a tab hiding four warnings is the one lie this
   feature could tell.
 
@@ -390,9 +390,19 @@ to it, so "Stop all" will miss it. See the roadmap.
 
 ## Layout and theme
 
+The window is a sidebar and a page. The sidebar (`views/AppSidebar.tsx`) holds
+the four screens (Containers, Not built yet, Setup, Preferences), the engine
+picker, and the facts that are true right now: the engine, the last scan, the
+update line. Theme, layout, button style, editor and terminal are on the
+Preferences screen. Card buttons show words or icons (`view.buttons`); the
+words stay in the DOM either way, so a button's accessible name never changes.
+The rare and the destructive actions (Rebuild, Close VS Code window, Force
+stop, Remove) are in each card's menu, a native `popover`, so the View holds
+no open/closed state.
+
 The list is drawn in one of three layouts — `grid` (columns, the default),
 `list` (one full-width card each) and `rows` (one line each) — under a `dark`,
-`light` or system-following theme. `renderer/view.ts` holds the types, the
+`light` or system-following theme (the default). `renderer/view.ts` holds the types, the
 parsing and `resolveTheme`; the choice is an attribute on two elements
 (`data-layout` on the list, `data-theme` on `<html>`) and everything else is
 CSS.
@@ -660,7 +670,7 @@ the verb is `containerActivity` and not two verbs. It is one reading of one
 process table, and asking twice would double the poll's Docker traffic to learn
 nothing extra.
 
-- **It detects the SERVER, not the window.** VS Code, Cursor and Windsurf each
+- **It detects the SERVER, not the window.** VS Code and its forks each
   run one under `~/.<flavour>-server/bin/<commit>/`. The server outlives the
   window it served by a few minutes, so the signal is a superset of "a window is
   open" — the right way round, because warning about a window that just closed
@@ -686,12 +696,33 @@ nothing extra.
   forks inherit the behaviour. Since the button only appeared when an editor was
   attached, it was only ever shown in the case that gets refused. The mode
   argument on `openInEditor` went with it.
-- **boxwarden cannot close the window, and does not try.** The `code` CLI can
-  open windows and install extensions; it cannot enumerate or close them, and
-  killing the host process would take unsaved buffers with it. So Stop is
-  annotated rather than gated, exactly as it is for a Claude session —
-  `stopWarning` folds both and words them differently on purpose: an agent is
-  **ended** by stopping a container, a window is **stranded** by it.
+- **Stop does not close the window.** Stop is annotated rather than gated,
+  exactly as it is for a Claude session. `stopWarning` folds both and words them
+  differently on purpose: an agent is **ended** by stopping a container, a
+  window is **stranded** by it.
+
+### Closing a stranded window
+
+The `code` CLI cannot enumerate or close windows, and killing the process
+behind one produces a crash dialog and loses unsaved buffers. So **Close VS
+Code window** does what a person would: it lists the desktop's windows, finds
+the one titled `<workspace basename> [Dev Container…`, and asks the OS to close
+it (`WM_CLOSE` on Windows, the close button through System Events on macOS,
+`wmctrl -i -c` on Linux). VS Code still prompts about unsaved files.
+
+`planWindowClose` in `src/models/editor-window.ts` closes only on exactly one
+match; none and several are both refusals with a reason. The verb takes a
+container id, and both the title needle and the window id come from the main
+process, passed to a constant helper script as environment variables. None of
+the three OS paths has been run on a real desktop yet.
+
+### A folder that is gone
+
+`GitStatus` has a `missing` arm for a workspace folder that answers `ENOENT`,
+read on the same 30s poll as the branch. The card shows **Folder not found**
+and offers **Remove container** in place of Open, behind a confirmation;
+`remove` refuses a running container in the main process. Refresh now re-reads
+discovery, the folder poll, container activity and the project scan together.
 
 ### Why it is its own verb, on its own clock
 
@@ -762,46 +793,46 @@ so a five-service workspace would otherwise stat one `.git` five times a poll.
 
 Once a day the main process asks GitHub for `/releases/latest`, compares it
 against `app.getVersion()`, and — if there is something newer — says which file
-this machine needs, links to it, and lists the steps to install it.
+this machine needs and how to get it.
 
-It CHECKS. It does not download and it does not install, and that is the whole
-feature rather than the first stage of one.
+It always checks. On Windows and from an AppImage it can also install: the
+banner has an Update button, `electron-updater` downloads the file the release
+manifest names, checks it against the manifest's SHA-512, and installs it on
+restart or on the next quit. On macOS and from a deb the banner links to the
+file and lists the steps instead.
 
-The reason starts with a constraint that has always been true: it cannot swap
-the application in place. `electron-updater` does exactly that and verifies a
-CODE signature to decide it is safe; these builds have none, so Squirrel.Mac
-would refuse the swap and everywhere else it would overwrite a binary the OS
-never checked. See
+The split is by what an unsigned application is allowed to do. An NSIS
+installer can simply be run and an AppImage is one file replacing another, so
+neither needs a code-signing certificate. Squirrel.Mac refuses to swap an
+application with no Developer ID signature, and replacing a deb means a
+privilege prompt mid-click. `canSelfUpdate` in `src/models/update.ts` is that
+rule in one function; an Apple certificate adds `dmg` to it. See
 [roadmap](./roadmap.md#5-packaging--signing-notarisation-updates).
 
-Given that, an in-app download ends where a browser download ends — at an
-installer the user runs and clicks through a Gatekeeper or SmartScreen warning.
-boxwarden did have one, fetching the artefact and verifying it against
-`sha256sums.txt` and a Sigstore bundle chained to a TUF-fetched trust root. It
-was removed, and the reasoning is worth keeping because the feature looks
-obviously worth having until you price it:
+`src/main/update/install.ts` holds the state the banner draws (`idle`,
+`downloading`, `ready`, `failed`). Nothing is fetched until the user clicks.
+`downloadUpdate` and `installUpdate` take no argument, progress rides back on
+`updateStatus` (polled once a second while a download is in flight), and a
+failed install leaves the manual steps on screen.
 
-- The saving over the link was **one download in a browser**. Both paths end at
-  the same installer and the same OS warning.
+An earlier in-app download was removed, and the reasoning is worth keeping. It
+was hand-rolled, it ended at an installer the user still had to run, and it
+verified against `sha256sums.txt` and a Sigstore bundle chained to a
+TUF-fetched trust root:
+
 - The cost was three crypto dependencies in the main process, a BoringSSL
-  compatibility shim (Electron's crypto cannot verify an EC signature without
-  being told the digest, which Node's OpenSSL infers), and a hard runtime
-  dependency on `tuf-repo-cdn.sigstore.dev` — a different host from GitHub, so a
-  network that permits one may block the other.
+  compatibility shim, and a hard runtime dependency on
+  `tuf-repo-cdn.sigstore.dev`, a different host from GitHub, so a network that
+  permits one may block the other.
 - The failure mode was the wrong shape. Unable to reach the trust root, the app
   REFUSED to install and said so in words no user can distinguish from "this
-  release is forged". An updater that works on some networks and cries tampering
-  on others is worse than one that hands you a link.
+  release is forged".
 
-Verification did not disappear; it moved out of the critical path. Every release
-still carries `sha256sums.txt` and one `.sigstore.json` per artefact, and the
-release notes carry the commands to check them. On a network that blocks
-Sigstore, that costs a user one optional manual step instead of the entire
-update path.
-
-The way back is a code-signing certificate plus `electron-updater`, which does
-the download, the verification and the swap together — not a hand-rolled fetch,
-which is a worse version of what the certificate gives you outright.
+What replaced it talks to GitHub only. Its hash check proves the file is the
+one the release names, which is the position a browser download is in. Cosign
+verification is unchanged and optional: every release still carries
+`sha256sums.txt` and one `.sigstore.json` per artefact, and the release notes
+carry the commands to check them.
 
 The same shell-around-a-core split as everything else. `src/models/update.ts`
 is pure and holds all of it — semver precedence, the GitHub payload parser, the

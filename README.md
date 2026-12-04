@@ -31,11 +31,17 @@ your machine, reattaches your editor to them, and opens a shell inside them.
   container whose PID 1 shrugs at SIGTERM.
 - Shows the **branch each workspace is on**, read from the checkout on your own
   disk — so a row of cards from the same repository is not four identical names.
-- Flags containers with a **Claude Code session running inside**, and says so on
+- Flags containers with a **coding agent running inside** (Claude Code, GitHub
+  Copilot CLI, Codex, Gemini CLI), and says so on
   the Stop button — so stopping one out from under an agent mid-task is a
   deliberate act rather than an accident.
-- Opens them in VS Code, VS Code Insiders, Cursor, or Windsurf — with a
-  copyable URI fallback when launching fails.
+- Opens them in VS Code or VS Code Insiders, with a copyable URI fallback when
+  launching fails. Those two are the only editors supported: nothing else has
+  been proven to reattach.
+- **Notices when a project folder has been deleted** and offers to remove the
+  container it left behind, behind a confirmation.
+- **Closes the VS Code window** left on a container you killed, from the card's
+  menu. It asks the window to close, so unsaved files still prompt.
 - Says which of those is **already attached**, with that editor's own mark, and
   renames the button to **Focus**. The Stop button says so too: an agent is
   _ended_ by stopping a container, a window is _stranded_ by it.
@@ -81,8 +87,12 @@ anyway_ on Windows. [Why the two are different.](SECURITY.md#what-signing-does-n
 
 Once installed, boxwarden checks GitHub once a day for a newer release and tells
 you how to install it on the platform and install kind you are actually on. It
-does not download or install anything itself, and the check can be turned off
-from the footer — it is the only outbound request the app makes.
+On Windows and from an AppImage it can also install the update for you: one
+click downloads it, and it installs when you restart. On macOS and from a deb
+it links to the file and lists the steps, because those builds are not
+code-signed. Nothing is downloaded without a click, and the check can be turned off
+from the sidebar's version line. The check and an update you ask for are the
+only outbound requests the app makes.
 [The running guide](docs/running.md#3-installing-it-on-your-computer) walks
 through all of that, and through uninstalling again.
 

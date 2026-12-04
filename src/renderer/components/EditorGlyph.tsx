@@ -1,4 +1,3 @@
-import { SiCursor, SiWindsurf } from 'react-icons/si';
 import { VscVscode, VscVscodeInsiders, VscWindow } from 'react-icons/vsc';
 import type { IconType } from 'react-icons';
 import type { EditorFlavour } from '../../models/index.js';
@@ -12,8 +11,8 @@ import type { EditorFlavour } from '../../models/index.js';
  * is attached" had to shorten to something. It was `⧉` — a generic "two
  * overlapping windows" glyph that says an editor is attached and cannot say
  * WHICH, on a card whose whole purpose is to distinguish one container from
- * another. A user running VS Code on one workspace and Cursor on the next got
- * the same mark on both rows.
+ * another. A user running VS Code on one workspace and Insiders on the next
+ * got the same mark on both rows.
  *
  * ## Where the marks come from
  *
@@ -24,11 +23,11 @@ import type { EditorFlavour } from '../../models/index.js';
  * almost-right logo reads as a rendering bug.
  *
  * It is a **devDependency**, deliberately, and that is not a filing error.
- * Vite inlines these four icons into the renderer bundle at build time, so
+ * Vite inlines these three icons into the renderer bundle at build time, so
  * nothing resolves `react-icons` at runtime — while electron-builder copies
  * every PRODUCTION dependency into `app.asar` verbatim. Left in
  * `dependencies`, all 85 MB of the package would ship inside every installer
- * to deliver four path strings Vite had already inlined. Verified by listing
+ * to deliver three path strings Vite had already inlined. Verified by listing
  * the asar. See `docs/supply-chain.md`.
  *
  * The cost that remains is 8 kB of renderer bundle, which is the icons plus
@@ -38,8 +37,7 @@ import type { EditorFlavour } from '../../models/index.js';
  * ## Attribution — required, not courtesy
  *
  * The VS Code marks are **codicons, under CC BY 4.0**, which obliges
- * attribution wherever they are redistributed; the Cursor and Windsurf marks
- * are Simple Icons, under CC0, which does not. Both notices live in
+ * attribution wherever they are redistributed. The notice lives in
  * `docs/supply-chain.md` alongside the rest of what this app ships. The logos
  * themselves remain their owners' trademarks and are used here to identify
  * those products, which is what a mark is for; boxwarden claims no
@@ -56,7 +54,7 @@ import type { EditorFlavour } from '../../models/index.js';
 
 /**
  * Flavour to mark. A table, the same shape as `editor/targets.ts` and
- * `terminal/targets.ts`: adding a fork should be a row, not a branch.
+ * `terminal/targets.ts`: adding an editor should be a row, not a branch.
  *
  * `unknown` is a server recognised as an editor's without being recognised as
  * anyone's. A plain window says "something is attached" without claiming a
@@ -65,8 +63,6 @@ import type { EditorFlavour } from '../../models/index.js';
 const MARKS: Readonly<Record<EditorFlavour, IconType>> = {
   vscode: VscVscode,
   'vscode-insiders': VscVscodeInsiders,
-  cursor: SiCursor,
-  windsurf: SiWindsurf,
   unknown: VscWindow,
 };
 

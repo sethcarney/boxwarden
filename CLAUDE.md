@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 boxwarden is an Electron desktop app (working, pre-1.0) that lists dev containers on
 the local machine — filtered to those carrying the `devcontainer.local_folder`
-label — and reattaches an editor (VS Code, Insiders, Cursor, Windsurf) to
+label, and reattaches VS Code (stable or Insiders) to
 them. It also groups Docker Compose projects, starts/stops containers
 individually or per project, and scans the filesystem for dev container
 projects that have never been built.
@@ -90,6 +90,7 @@ MODEL       src/models/                pure types and functions, imports nothing
    | `ssh-agent.ts` (env, fs, exec)    | `models/advice.ts`, `models/ssh-agent.ts`  |
    | `update/github.ts` (net)          | `models/update.ts`                         |
    | `update/check.ts` (clock, cache)  | `models/update.ts`                         |
+   | `update/install.ts` (the updater) | `models/update.ts`                         |
 
 2. **A ViewModel renders nothing.** No module in `src/renderer/viewmodels/`
    imports `react-dom` or returns JSX. That is what lets the whole layer be
@@ -120,7 +121,7 @@ genuinely differ:
 | `useBranches`     | the open branch menu, its listing, and switching                                            | on click only              |
 | `useUpdate`       | the release check: banner, footer line, dismiss, off switch                                 | asked hourly, GitHub daily |
 | `useAdvisories`   | which advice is hidden, and which screen is showing                                         | never touches IPC          |
-| `useTheme`        | layout + theme, persisted to localStorage                                                   | never touches IPC          |
+| `useTheme`        | layout, theme and button style, persisted to localStorage                                   | never touches IPC          |
 
 Four conventions hold this together:
 
@@ -152,12 +153,13 @@ Four conventions hold this together:
   is an arm of `UpdateStatus` instead, so it renders where the answer would
   have.
 
-**The IPC surface is twenty-four narrow verbs** — see `src/shared/ipc.ts` — all
+**The IPC surface is twenty-eight narrow verbs**, see `src/shared/ipc.ts`, all
 declared as a `BoxwardenApi` interface consumed by the renderer without
 importing Electron. They fall into three groups by cadence:
 
-- **Docker, polled every 5s**: `discover`, `start`, `stop`, `kill`,
-  `listEditors`, `openInEditor`, `selectEngine`. `kill` is SIGKILL with no
+- **Docker, polled every 5s**: `discover`, `start`, `stop`, `kill`, `remove`,
+  `listEditors`, `openInEditor`, `selectEngine`. `remove` deletes a container
+  from the engine and refuses one that is running: see "Folders that are gone". `kill` is SIGKILL with no
   grace — a separate verb and not a flag on `stop`, because the two make
   different promises to the process inside, and because the moment it matters
   is while a `stop` is still hanging.
@@ -169,6 +171,10 @@ importing Electron. They fall into three groups by cadence:
   out of the repository they point at (`postCreateCommand` and friends), which
   is why their ids resolve against the main process's own last scan and
   nothing else does — see below.
+- **The desktop's windows, on a click**: `closeEditorWindow`, which asks the
+  operating system to close the VS Code window on one container. It spawns a
+  process no other verb can, which is the bar the terminal verbs cleared; see
+  "Closing the editor window".
 - **Terminals, read once then on demand**: `listTerminals`, `openTerminal`,
   `getStartupCommands`, `setStartupCommand`.
 - **Container processes, polled every 15s**: `containerActivity` — Claude Code
@@ -177,6 +183,8 @@ importing Electron. They fall into three groups by cadence:
 - **One checkout, on a click**: `listBranches`, `switchBranch`.
 - **The release check, asked hourly and answered from GitHub once a day**:
   `updateStatus`, `dismissUpdate`, `setUpdateChecks`.
+- **Installing an update, on a click**: `downloadUpdate`, `installUpdate`.
+  They fetch and run a file, which no combination of the other verbs can.
 
 Prefer looping over the existing verbs (e.g. `Promise.allSettled` for a compose
 group's "Start all") over adding new channels. The exceptions so far all earned
@@ -191,9 +199,9 @@ poll that runs seven hundred times an hour. The update verbs
 clear two of the three between them: `updateStatus` is the slowest cadence in
 the app (an HTTP request, daily), and `dismissUpdate` and `setUpdateChecks`
 write preferences that outlive the call. **A new verb has to clear one of those
-three bars** — and clearing one is necessary, not sufficient. `downloadUpdate`,
-`cancelUpdateDownload` and `installUpdate` all cleared the third bar squarely
-and were still removed; see "The release check" below. Lifecycle actions return failure as
+three bars**, and clearing one is necessary, not sufficient. An earlier set of
+download verbs cleared the third bar squarely and was still removed; see "The
+release check" below for what was wrong with it and what replaced it. Lifecycle actions return failure as
 `{ ok: false, message }` data rather than throwing — a thrown main-process
 error crosses IPC as an opaque string with the real message buried.
 
@@ -213,13 +221,11 @@ main process then opens.
 `addProjectRoot` takes **no argument** on purpose: the renderer can ask for the
 folder picker, and cannot say which folder the answer is. `dismissUpdate` is
 the same shape — the renderer says the user dismissed something, and the main
-process decides which version that was from its own last status. So are the
-three download verbs, and they are the sharpest case of the rule: one fetches a
-file from the internet and one opens it with the operating system, and neither
-takes a URL, a filename or a version. The plan is built in the main process
-from a release payload whose every link was already checked against this
-repository, and the path handed to the OS is the single one that passed both the
-checksum and the signature.
+process decides which version that was from its own last status. So are
+`downloadUpdate` and `installUpdate`, and they are the sharpest case of the
+rule: one fetches a file from the internet and one runs it, and neither takes a
+URL, a filename or a version. `electron-updater` reads those from the release
+manifest of the repository compiled into the app.
 
 ### Two path spaces — the most error-prone part of this app
 
@@ -242,39 +248,33 @@ exist, so VS Code offers to build a new one instead of reattaching. The
 `does not normalise the host path` test in `uri.test.ts` pins this — don't
 "fix" `authorityFor` to normalize.
 
-### The forks do not agree on the authority
+### VS Code only
 
-`vscode-remote://dev-container+<spec>/<container path>` is the shape, and
-**`<spec>` is not the same thing in every editor**. This is the divergence
-`remoteScheme` and `folderUriFlag` were added as insurance against, and it
-turned out to be neither of them — both of those match everywhere.
+The editor table (`src/main/editor/targets.ts`) holds VS Code and VS Code
+Insiders, and nothing else. Cursor and Windsurf were in it and were removed:
+the owner could not prove either out, and Cursor in particular needed a second
+spelling of the authority (the hex of a JSON blob rather than of the label), a
+`devcontainer.config_file` requirement, and a nested `@wsl+<distro>` authority.
+That was three code paths carried for an editor nobody here could test.
 
-| Editor            | `devContainerSpec` | `<spec>` is the hex of                                         |
-| ----------------- | ------------------ | -------------------------------------------------------------- |
-| VS Code, Insiders | `local-folder`     | the `devcontainer.local_folder` label, byte for byte           |
-| Cursor            | `config-json`      | `{settingType,workspacePath,devcontainerPath}` as compact JSON |
-| Windsurf          | `local-folder`     | assumed, unverified — no evidence it diverges                  |
+`KnownEditorId`, `devContainerSpec`, `cursorDevContainerUri`, the Simple Icons
+marks and the fork rows in the tests went together. **Do not reintroduce a fork
+piecemeal**, the same rule as the update-download verbs. A fork comes back as a
+row in the table plus proof on a real install that it reattaches, and if its
+authority differs from VS Code's, the divergence is a typed field on the target,
+resolved BEFORE the URI is built.
 
-Three things follow:
+Two things deliberately survived:
 
-- **The editor is resolved BEFORE the URI is built** (`openInEditor` in
-  `ipc.ts`). It used to be the other way round, which meant every fork got VS
-  Code's spelling. The failure is silent and looks like the editor ignoring the
-  flag: an authority it cannot resolve just opens a default window.
-- **Cursor needs `devcontainer.config_file` as well as
-  `devcontainer.local_folder`.** Both are written side by side by the extension,
-  but a container built another way may carry only the first — so the Open
-  button refuses with a reason that says VS Code will still work.
-- **A workspace inside WSL needs a NESTED authority** —
-  `dev-container+<hex>@wsl+<distro>` — because the paths inside Cursor's JSON
-  are Linux paths. VS Code needs no equivalent, because its spec is the label
-  and the extension already wrote whatever it wrote.
+- **`remoteScheme` and `folderUriFlag` stay on `EditorTarget`.** They cost
+  nothing and are where a fork's difference would go.
+- **A fork's SERVER is still detected** (`/.cursor-server/`,
+  `/.windsurf-server/` in `editor-session.ts`), reported as the `unknown`
+  flavour, "An editor". Not supporting an editor is no reason to stop warning
+  that stopping a container strands its window.
 
-The raw-label rule still governs the `local-folder` arm and is unchanged. The
-`config-json` arm has its own version of it: the JSON is compact and its keys
-are emitted in the order Cursor documents, because the authority is also the
-identity a window is matched against — two spellings of one container would
-open two windows on it.
+`scripts/devcontainer-open.mjs` still accepts `--editor cursor`. It is a dev
+script for this repo's own container, not the app.
 
 ### Discovery
 
@@ -340,7 +340,7 @@ is the pure half; `useAdvisories` is the state.
 
 **Nothing is ever destroyed.** A hidden advisory is still computed, still
 counted in the header tooltip, and still listed in full on the second screen —
-`views/SetupView.tsx`, reachable from the header's nav whether or not anything
+`views/SetupView.tsx`, reachable from the sidebar whether or not anything
 is wrong. Three rules keep that true:
 
 - **`onHide` is only passed where the advisory survives it.** `<Advisories>`
@@ -349,7 +349,7 @@ is wrong. Three rules keep that true:
 - **A hidden id is kept even when nothing matches it this scan.** The condition
   comes and goes (a distro is started, an engine restarted) and pruning on load
   would un-hide it the first time the machine was briefly healthy.
-- **The header counts ACTIVE advice; the tooltip says how many are hidden.** A
+- **The sidebar counts ACTIVE advice; the tooltip says how many are hidden.** A
   count of zero on a tab holding four hidden warnings is the one lie available
   here.
 
@@ -581,6 +581,24 @@ Four things this feature will break on if they are forgotten:
   an ordinary checkout, which is worse than no badge — the badge only earns its
   place if it is believed.
 
+**Other agents ride the same table.** `AGENTS` in `claude.ts` lists Claude
+Code, GitHub Copilot CLI, Codex and Gemini CLI, each as npm package paths plus
+executable names, and every session carries an `agent`. `agentBadges` draws one
+badge per agent present (`AgentGlyph.tsx` has the marks), and `stopWarning`
+names the agent, or lists them when they differ. The types keep their `Claude`
+names; renaming them was churn with no behaviour behind it. Three rules:
+
+- **A package is matched with its trailing slash where a longer one shares its
+  prefix.** `@github/copilot` also begins `@github/copilot-language-server`,
+  an editor's completion backend and not an agent session.
+- **Only Claude Code's signature has been checked against a real process
+  table.** The other three are from each CLI's published package and binary
+  names. A missing badge for one of them is a row to fix in `AGENTS`.
+- **An agent with no process of its own cannot be seen.** Copilot Chat inside
+  VS Code runs in the extension host with every other extension, so `top`
+  shows the same row whether a chat is working or was never opened. It shows
+  as an attached editor and nothing more.
+
 Three arms of `ClaudeStatus` render as nothing (`none`, `not-applicable`, and a
 container not yet polled) and one renders as an uncertain badge (`unknown`).
 Keep them distinct: **the absence of a badge is how a card says stopping is
@@ -604,7 +622,7 @@ response `claudeStatus` already fetched — `parseAttachedEditors` in
 and not two verbs: it is one reading of one process table, and asking twice
 would double the poll's Docker traffic to learn nothing extra.
 
-- **It detects the SERVER, not the window.** VS Code, Cursor and Windsurf all
+- **It detects the SERVER, not the window.** VS Code and its forks all
   run one under `~/.<flavour>-server/bin/<commit>/`. The server outlives the
   window it served by a few minutes, so the signal is a superset of "a window is
   open" — which is the right way round: warning about a window that just closed
@@ -631,18 +649,16 @@ would double the poll's Docker traffic to learn nothing extra.
     nothing breaks, and the obligation is silently unmet.
   - **Colours stay in `styles.css`**, on a class per flavour, for the reason
     every colour here is: one picked against the dark surface is the one that
-    vanishes on the light one. Cursor and Windsurf are near-black by brand and
-    so take the badge's own per-theme text colour instead.
+    vanishes on the light one.
 
   The presenter supplies `{ flavour, name }` pairs because a View may not call
   `editorDisplayName`; the lint rule enforces that.
 
-- **boxwarden cannot close the window, and does not try.** The `code` CLI can
-  open windows and install extensions; it cannot enumerate or close them, and
-  killing the host process would take unsaved buffers with it. So Stop is
-  ANNOTATED, the same as it is for a Claude session — `stopWarning` folds both,
-  and words them differently on purpose: an agent is ENDED by stopping, a window
-  is STRANDED by it.
+- **Stop does not close the window.** Stopping a container strands the window
+  attached to it, so Stop is ANNOTATED, the same as it is for a Claude session.
+  `stopWarning` folds both, and words them differently on purpose: an agent is
+  ENDED by stopping, a window is STRANDED by it. Closing the window is its own
+  action in the card menu; see "Closing the editor window".
 - **It renames the card's button, and does not add one.** With a window
   attached the primary action reads **Focus** instead of **Open in VS Code**
   (`editorAction` in `presenters.ts`); the click is identical, because the CLI's
@@ -665,6 +681,65 @@ would double the poll's Docker traffic to learn nothing extra.
   CLI that can spawn the second window, and there is none: duplicating a
   workspace is `workbench.action.duplicateWorkspaceInNewWindow`, a command
   inside a window with no command-line spelling.
+
+### Closing the editor window
+
+After a force stop the VS Code window is still there, reporting that its
+container is gone. The card menu's **Close VS Code window** deals with it.
+`src/models/editor-window.ts` is the decision, `src/main/editor/window-command.ts`
+the pure argv and parsing, `src/main/editor/window.ts` the spawn.
+
+- **There is no API for this, so it is a title match.** The `code` CLI cannot
+  enumerate or close windows, and killing the renderer process produces VS
+  Code's crash dialog and loses unsaved buffers. What is left is what a person
+  does: find the window whose title holds `<workspace basename> [Dev Container`
+  and ask the OS to close it. Windows posts `WM_CLOSE` from PowerShell, macOS
+  clicks the close button through System Events (JXA, needs the Accessibility
+  permission), Linux uses `wmctrl -i -c`.
+- **It is a close REQUEST.** VS Code still prompts about unsaved files, which
+  is the whole reason for not killing a process.
+- **Exactly one match, or nothing happens.** `planWindowClose` answers `close`,
+  `none` or `ambiguous`, and two windows with the same folder name are refused
+  with a message rather than guessed between. Closing the wrong window is the
+  one failure worse than closing none.
+- **The verb takes a container id.** The title needle is built in the main
+  process from its own copy of the container, and the window id comes from the
+  main process's own listing. Both reach the helper as environment variables
+  beside a constant script, never spliced into one, and the spawn is an argv
+  with `shell: false`.
+- **Offered whether or not an editor is attached.** The moment it is wanted is
+  after the container died, when the process table that fed the attached badge
+  died with it.
+- **Known limits, said in the tooltip:** a customised `window.title` is not
+  matched, native Wayland windows are invisible to `wmctrl`, and a machine
+  without `wmctrl` gets a message naming it. **None of the three platform paths
+  has been exercised on a real desktop yet**; the parsing and the plan are unit
+  tested, the OS calls are not.
+
+### Folders that are gone, and Remove
+
+Deleting a project's folder does not delete its container, so the container
+stayed in the list looking like any other, and Refresh could not help because
+Docker's answer had not changed.
+
+- **`GitStatus` has a `missing` arm**, set when the workspace folder itself
+  answers `ENOENT` or `ENOTDIR`. It rides the existing 30s host-folder poll, so
+  it costs no new verb and no new `stat`. Only those two codes count: a
+  permission error or a timeout is still `unknown`, because "we could not look"
+  must not render as "it is gone".
+- **The card says so and changes its primary action.** `folderMissing` in
+  `presenters.ts` supplies the chip and the note; Open, Terminal and Start give
+  way to Remove, since none of them can work without the folder.
+- **`remove` is behind a confirmation, and never touches a running container.**
+  The main process refuses on its own copy of the state, whatever the renderer
+  shows. It is `docker rm -v`: anonymous volumes go, named volumes and the
+  workspace folder stay, and the confirmation says exactly that.
+- **Refresh re-reads everything** (`refreshAll` in `useAppViewModel`):
+  discovery, the folder poll, container activity and the project scan. It used
+  to re-run discovery alone, which is why a deleted folder took up to 30s to
+  show, and a deleted unbuilt project never left the list until a rescan.
+- **`useDiscovery` exposes `sections`** (Running, Stopped) via `sectionGroups`.
+  A compose project stays whole, under Running while any member is up.
 
 ### The workspace branch
 
@@ -786,32 +861,52 @@ the one module that reaches the network, and it is the only one that imports
 Electron; `src/main/update/check.ts` holds the clock and the cache, takes the
 fetch as a parameter, and therefore has tests.
 
-**It CHECKS. It does not download and it does not install** — the banner links
-to the artefact and the user takes it from there. Two things make that the
-design rather than a stage of it:
+**It always checks, and on two install kinds it also installs.** The split is
+by what the operating system lets an unsigned application do, and
+`canSelfUpdate` in `src/models/update.ts` is the whole of it:
 
-- **It cannot swap the application bundle.** `electron-updater` does exactly
-  that and verifies a CODE signature to decide it is safe; these builds have
-  none — cosign is a different thing and does not substitute — so Squirrel.Mac
-  refuses the swap outright and everywhere else it would overwrite a binary the
-  OS never checked.
-- **So an in-app download ended where a browser download ends**, at an installer
-  the user runs and clicks through a Gatekeeper or SmartScreen warning. It saved
-  one download and cost a Sigstore/TUF verification chain in the main process —
-  three crypto dependencies, a BoringSSL shim, and a hard requirement that
-  `tuf-repo-cdn.sigstore.dev` be reachable or the app REFUSE to install, in
-  wording a user cannot tell apart from "this release is forged". An updater
-  that works on some networks and cries tampering on others is worse than one
-  that hands you a link.
+- **Windows (NSIS) and an AppImage update in place**, through
+  `electron-updater`. Neither needs a code-signing certificate: an installer is
+  run, or one file replaces another. The banner has one button: Update, then a
+  progress bar, then Restart to update. A finished download also installs on
+  the next ordinary quit.
+- **macOS and a deb get the link and the steps**, as before. Squirrel.Mac
+  refuses to swap an application with no Developer ID signature, and a deb
+  means a privilege prompt in the middle of a click. The day there is an Apple
+  certificate, `dmg` joins `canSelfUpdate` and nothing else changes.
 
-That happened: `downloadUpdate`, `cancelUpdateDownload`, `installUpdate`,
+`src/main/update/install.ts` is the state machine (`idle`, `downloading`,
+`ready`, `failed`) and imports neither Electron nor `electron-updater`: the
+updater arrives as a parameter, so it has tests. Five rules:
+
+- **Nothing is downloaded until the user clicks.** `autoDownload` is off.
+- **The two install verbs take no argument.** `downloadUpdate` and
+  `installUpdate` name no URL, file or version; `electron-updater` reads all
+  three from the release manifest of the repository compiled into the app, and
+  the handler starts a download only while the main process's own status says
+  an update is on offer.
+- **Progress is polled, not pushed.** It rides on `updateStatus` as an optional
+  `install` field, asked for once a second and only while a download is in
+  flight. The bridge stays request and response in one direction.
+- **A failed install leaves the manual steps on screen.** They are folded under
+  a disclosure while the button works and unfolded when it does not.
+- **The integrity check is the SHA-512 in `latest*.yml`.** That proves the file
+  is the one the release names, over HTTPS from GitHub, which is the position a
+  browser download is in. It does not prove the release is genuine; cosign
+  does, and that check is still manual.
+
+`latest*.yml`, the `.blockmap` files and the macOS `.zip` builds on every
+release are what the updater reads. **Do not prune them from `release.yml`.**
+
+There was an earlier in-app download and it was removed: `cancelUpdateDownload`,
 `src/models/download.ts`, `src/main/update/{download,trust,verify}.ts`,
-`crypto-compat.ts` and `@sigstore/*` were all removed together. **Do not
-reintroduce them piecemeal.** The way back is a code-signing certificate plus
-`electron-updater`, which does the download, the verification AND the swap; a
-hand-rolled fetch is a worse version of a thing a certificate gives you outright.
+`crypto-compat.ts` and `@sigstore/*`. It was hand-rolled, ended at an installer
+the user still had to run, and verified through a Sigstore/TUF chain that made
+`tuf-repo-cdn.sigstore.dev` a hard dependency: unreachable, the app REFUSED to
+install in wording a user cannot tell apart from "this release is forged". **Do
+not bring that chain back into the update path.**
 
-Verification did not go away, it moved. `release.yml` still cosign-signs every
+Cosign verification is unchanged and stays out of the critical path. `release.yml` still cosign-signs every
 artefact and still attaches `sha256sums.txt` and one `.sigstore.json` per file;
 the commands to check them are in the release notes, where a network that blocks
 Sigstore costs a user one manual step instead of the whole update path. See
@@ -847,8 +942,35 @@ production ones.
 
 ### Layout and theme
 
-Three layouts (`grid` — the default, `list`, `rows`) and three themes (`dark`,
-`light`, `auto`), typed and parsed in `src/renderer/view.ts`.
+Three layouts (`grid`, the default, `list`, `rows`), three themes (`auto`, the
+default, `dark`, `light`) and two button styles (`words`, the default, `icons`),
+typed and parsed in `src/renderer/view.ts`.
+
+- **The shell is a sidebar and a page.** `views/AppSidebar.tsx` holds the four
+  screens (Containers, Not built yet, Setup, Preferences), the engine picker,
+  and what is true right now: the engine, the last scan, the update line. It
+  replaced a header and a footer that split controls by position rather than
+  meaning. `AppPage` in `useAdvisories` names the screen. Below 760px the rail
+  folds into a bar across the top with the same markup.
+- **Things set once live on the Preferences screen** (`views/PreferencesView.tsx`):
+  theme, layout, button style, editor, terminal. It adds no state; it binds
+  `useTheme`, `useEditors` and `useTerminals` exactly as the old pickers did.
+- **The button style changes what is drawn, never what a control is.**
+  `components/ActionLabel.tsx` keeps the words in the DOM in both styles
+  (visually hidden under `icons`), so the accessible name is identical and the
+  tests find buttons the same way. Under `icons` every button carries its name
+  in `title`. The marks are codicons; the attribution rule in "Attached
+  editors" covers them.
+- **Rare and destructive actions sit in the card's `•••` menu** (Rebuild, Close
+  VS Code window, Force stop, Remove). The menu and the remove confirmation are
+  the browser's own `popover` elements with CSS anchor positioning, opened by
+  `popoverTarget`, which is what lets a View have a menu while holding no state.
+  Force stop also appears inline while a stop is in flight, because that is the
+  moment it exists for. In jsdom a closed popover is hidden, so tests query
+  those items with `hidden: true`.
+- **The card action bar never wraps.** A wrapped bar put the menu button on its
+  own row; the primary label gives way with an ellipsis instead, and the grid
+  tracks are wide enough that it does not need to at ordinary sizes.
 
 - **The layout is an attribute, not a component fork**: `data-layout` on the
   list element selects grid tracks in `styles.css`; the cards are the same
@@ -1005,7 +1127,7 @@ useDiscovery(api, stubNotices(), …))` makes a new object every render, which
 BOXWARDEN_FAKE_DOCKER=1 bun run dev    # or: bun run dev:fake
 ```
 
-Swaps in `FakeDockerBackend`, serving six fixture containers through the
+Swaps in `FakeDockerBackend`, serving eight fixture containers through the
 **real** `mapContainer` (see the fixture table in `docs/development.md` for
 what each one exercises — Windows paths, compose, unparseable labels, WSL,
 etc.). The main process logs a loud warning when this is active; never let a
@@ -1020,7 +1142,10 @@ from ever picking up a fabricated branch.
 (`src/main/update/fake.ts`): a release one minor version above this build,
 carrying every artefact the release workflow attaches, folded through the real
 `foldUpdateStatus`. It touches neither the network nor `preferences.json`, and
-warns just as loudly.
+warns just as loudly. It also swaps in a pretend installer that counts to a
+hundred and downloads nothing, so the Update button, the progress bar and
+Restart can be looked at. The real install path only runs in an installed
+build against a newer published release, and has not been run there yet.
 
 ## Working in the repo's own dev container
 
@@ -1072,9 +1197,9 @@ never` and upload workflow artefacts; one later job creates the release.
 
 `publish:` in `electron-builder.yml` describes where an update _would_ come
 from, not how this repo publishes — it is what puts the right provider into the
-`latest*.yml` manifests. Those are attached to every release even though
-nothing reads them yet, because the build that would need to find them is the
-one already installed.
+`latest*.yml` manifests. Those are what the installed app reads to update
+itself on Windows and from an AppImage, so a release without them cannot be
+installed from in place.
 
 ### Signing and provenance
 

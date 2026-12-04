@@ -29,7 +29,7 @@ this repo so a reviewer can check the claim rather than take it on trust.
 | 16. Current Electron                           | Electron 43                                                                    | `package.json`                                 |
 | 17. Validate IPC senders                       | `isTrustedSender` compares the `WebContents` object                            | `src/main/ipc.ts`                              |
 | Spawning, generally                            | argv arrays only, never `shell: true`, for editors and terminals alike         | `src/main/{editor,terminal}/launch.ts`         |
-| Outbound network                               | One request, main process only, to a URL the renderer cannot name              | `src/main/update/github.ts`                    |
+| Outbound network                               | The release check and a requested update, main process only, GitHub only       | `src/main/update/{github,install}.ts`          |
 
 Several of these are already Electron 43 defaults. They are written out anyway:
 a default that flips in a future major is the kind of regression nobody
@@ -90,6 +90,25 @@ paths on the main side of the bridge:
   ever _narrow_ what is scanned.
 - `scanProjects` reads directory names and the `name` field of each config. It
   reports what it could not read, and never sends file contents to the renderer.
+
+### Removing a container, and closing a window
+
+Two verbs that act outside the app, and both take a container id and nothing
+else.
+
+- `remove` deletes a container. The main process looks the id up in its own
+  last scan and refuses one that is running or paused, whatever the renderer
+  believed. The renderer puts a confirmation in front of it, and that
+  confirmation is a courtesy to the user, not the check.
+- `closeEditorWindow` runs a helper (`powershell`, `osascript` or `wmctrl`) to
+  list the desktop's windows and ask one to close. The title it searches for is
+  built in the main process from its own copy of the container, and the window
+  id it closes is one its own listing returned moments earlier. Both are passed
+  as environment variables beside a constant script, never interpolated into
+  it, and the spawn is an argv with no shell. A workspace name comes from a
+  container label, so it is attacker-influenced data and is treated as such.
+  It closes only on exactly one matching window, and a close request is all it
+  sends: no process is killed.
 
 ### Reading a container's processes uses `top`, never `exec`
 
@@ -181,11 +200,13 @@ the daemon, and an open allow-list turns a crafted label into a link the user
 is being invited to click. A link added to `advice.ts` without its origin
 added here renders and does nothing; check both files together.
 
-### The one outbound request
+### The outbound requests
 
-The daily update check (`src/main/update/github.ts`) is the only thing in this
-app that talks to the internet. Everything else is a local socket, a local
-filesystem walk or a spawned process. Four properties keep it narrow:
+Two things in this app talk to the internet, both from the main process and
+both to GitHub: the daily update check (`src/main/update/github.ts`), and the
+download of an update the user clicked to install
+(`src/main/update/install.ts`). Everything else is a local socket, a local
+filesystem walk or a spawned process. These properties keep the check narrow:
 
 - **The renderer cannot name the URL.** It is a constant in the models layer,
   built from `UPDATE_REPOSITORY`. The one input that crosses the bridge is a
@@ -204,10 +225,36 @@ filesystem walk or a spawned process. Four properties keep it narrow:
   narrower rule than the one that lets the docs links through. The same parser
   runs over the copy remembered in `preferences.json`, which is a file
   anything on the machine can write.
-- **Nothing is downloaded and nothing is executed.** The download is a link
-  opened in the system browser; the install commands are shown with a copy
-  button, exactly like the setup advice and `devcontainer up`. There is no
-  in-place update to sign, verify or get wrong.
+- **The check itself downloads nothing and executes nothing.** On macOS and
+  for a deb that is the whole feature: the download is a link opened in the
+  system browser, and the install commands are shown with a copy button.
+
+### Installing an update in place
+
+On Windows (NSIS) and from an AppImage the banner can install the update,
+through `electron-updater`. This is the one place the app fetches a file and
+runs it, so its limits are worth stating exactly:
+
+- **Only on a click.** `autoDownload` is off; a release check never turns into
+  a download by itself.
+- **The renderer names nothing.** `downloadUpdate` and `installUpdate` take no
+  argument. The repository is compiled into the packaged `app-update.yml`, the
+  file and version come from that repository's `latest*.yml`, and the handler
+  starts a download only while the main process's own status says an update is
+  on offer.
+- **The file is checked against the manifest's SHA-512 before it is run.** That
+  proves it is the file the release names. It does not prove the release is
+  genuine: someone who can publish a release to this repository can publish a
+  manifest to match. That is the same exposure as downloading the installer in
+  a browser, now reachable in one click instead of several.
+- **No operating system signature is checked, because there is none.** These
+  builds are not code-signed. This is why macOS is excluded, where the OS
+  enforces one, and it is the reason a compromised GitHub account is the
+  threat that matters here. Branch protection and the release workflow's
+  permissions are the defence; see `docs/supply-chain.md`.
+- **Cosign is not in this path.** It was once, and a blocked Sigstore CDN took
+  the whole update down with it. Verifying a release with cosign remains a
+  manual step from the release notes.
 
 ### The one granted permission
 

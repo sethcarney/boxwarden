@@ -21,7 +21,7 @@ import type { BoxwardenApi } from '../shared/ipc.js';
  *     Anything else arrives as undefined on the far side.
  *
  * The methods are deliberately narrow — no generic "invoke any channel" escape
- * hatch. A renderer bug can misuse only these twenty-one verbs, and every one
+ * hatch. A renderer bug can misuse only these twenty-eight verbs, and every one
  * that acts on a container or a project takes an ID: the main process resolves
  * that to its own copy rather than acting on data the renderer supplied.
  *
@@ -40,6 +40,8 @@ const api: BoxwardenApi = {
   stop: (id) => ipcRenderer.invoke(IPC.stop, id),
   kill: (id) => ipcRenderer.invoke(IPC.kill, id),
   rebuild: (id) => ipcRenderer.invoke(IPC.rebuild, id),
+  remove: (id) => ipcRenderer.invoke(IPC.remove, id),
+  closeEditorWindow: (id) => ipcRenderer.invoke(IPC.closeEditorWindow, id),
   listEditors: () => ipcRenderer.invoke(IPC.listEditors),
   openInEditor: (id, editorId) => ipcRenderer.invoke(IPC.openInEditor, id, editorId),
   selectEngine: (selection) => ipcRenderer.invoke(IPC.selectEngine, selection),
@@ -71,6 +73,10 @@ const api: BoxwardenApi = {
   // No version argument — the main process dismisses whatever it last offered.
   dismissUpdate: () => ipcRenderer.invoke(IPC.dismissUpdate),
   setUpdateChecks: (enabled) => ipcRenderer.invoke(IPC.setUpdateChecks, enabled),
+  // No URL, file or version: the main process installs what its own release
+  // manifest names, or nothing.
+  downloadUpdate: () => ipcRenderer.invoke(IPC.downloadUpdate),
+  installUpdate: () => ipcRenderer.invoke(IPC.installUpdate),
 };
 
 contextBridge.exposeInMainWorld('boxwarden', api);

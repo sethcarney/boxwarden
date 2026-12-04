@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   RELEASE_URL_PREFIX,
+  canSelfUpdate,
+  clampPercent,
   compareVersions,
   detectInstallKind,
   foldUpdateStatus,
@@ -424,5 +426,37 @@ describe('parseUpdatePreferences', () => {
   it('normalises the dismissed version and drops one that is not a version', () => {
     expect(parseUpdatePreferences({ dismissedVersion: 'v1.2.0' }).dismissedVersion).toBe('1.2.0');
     expect(parseUpdatePreferences({ dismissedVersion: 'all' }).dismissedVersion).toBeUndefined();
+  });
+});
+
+describe('canSelfUpdate', () => {
+  it('is true only where an unsigned build can replace itself', () => {
+    expect(canSelfUpdate('nsis')).toBe(true);
+    expect(canSelfUpdate('appimage')).toBe(true);
+  });
+
+  /**
+   * macOS is the one that matters: Squirrel.Mac refuses an application with no
+   * Developer ID signature, so offering the button there is offering a click
+   * that can only fail.
+   */
+  it('is false on a Mac, for a deb, and wherever the install kind is unknown', () => {
+    expect(canSelfUpdate('dmg')).toBe(false);
+    expect(canSelfUpdate('deb')).toBe(false);
+    expect(canSelfUpdate('linux-unknown')).toBe(false);
+    expect(canSelfUpdate('unknown')).toBe(false);
+  });
+});
+
+describe('clampPercent', () => {
+  it('rounds to a whole number between 0 and 100', () => {
+    expect(clampPercent(41.6)).toBe(42);
+    expect(clampPercent(-3)).toBe(0);
+    expect(clampPercent(140)).toBe(100);
+  });
+
+  it('answers 0 for something that is not a number at all', () => {
+    expect(clampPercent(Number.NaN)).toBe(0);
+    expect(clampPercent(Number.POSITIVE_INFINITY)).toBe(0);
   });
 });

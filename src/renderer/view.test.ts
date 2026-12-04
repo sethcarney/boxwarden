@@ -3,9 +3,10 @@ import { DEFAULT_VIEW, parseView, resolveTheme } from './view.js';
 
 describe('parseView', () => {
   it('reads a stored choice back', () => {
-    expect(parseView({ layout: 'rows', theme: 'light' })).toEqual({
+    expect(parseView({ layout: 'rows', theme: 'light', buttons: 'icons' })).toEqual({
       layout: 'rows',
       theme: 'light',
+      buttons: 'icons',
     });
   });
 
@@ -26,17 +27,22 @@ describe('parseView', () => {
     expect(parseView({ layout: 'masonry', theme: 'light' })).toEqual({
       layout: DEFAULT_VIEW.layout,
       theme: 'light',
+      buttons: DEFAULT_VIEW.buttons,
     });
     expect(parseView({ layout: 'rows', theme: 'solarized' })).toEqual({
       layout: 'rows',
       theme: DEFAULT_VIEW.theme,
+      buttons: DEFAULT_VIEW.buttons,
     });
+    // A store written before the setting existed has no `buttons` at all.
+    expect(parseView({ layout: 'rows', theme: 'dark', buttons: 'emoji' }).buttons).toBe('words');
   });
 
   it('ignores extra keys rather than carrying them through', () => {
     expect(parseView({ layout: 'list', theme: 'dark', density: 'huge' })).toEqual({
       layout: 'list',
       theme: 'dark',
+      buttons: 'words',
     });
   });
 });
