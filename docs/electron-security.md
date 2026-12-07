@@ -26,12 +26,12 @@ this repo so a reviewer can check the claim rather than take it on trust.
 | 13. Limit navigation                           | `will-navigate` blocked except the dev server                                  | `src/main/index.ts`                            |
 | 14. Limit new windows                          | `setWindowOpenHandler` returns `deny` unconditionally                          | `src/main/index.ts`                            |
 | 15. `shell.openExternal` only on trusted input | Closed origin allow-list; never a renderer-chosen URL                          | `src/main/index.ts`                            |
-| 16. Current Electron                           | Electron 43                                                                    | `package.json`                                 |
+| 16. Current Electron                           | Electron 45                                                                    | `package.json`                                 |
 | 17. Validate IPC senders                       | `isTrustedSender` compares the `WebContents` object                            | `src/main/ipc.ts`                              |
 | Spawning, generally                            | argv arrays only, never `shell: true`, for editors and terminals alike         | `src/main/{editor,terminal}/launch.ts`         |
 | Outbound network                               | The release check and a requested update, main process only, GitHub only       | `src/main/update/{github,install}.ts`          |
 
-Several of these are already Electron 43 defaults. They are written out anyway:
+Several of these are already Electron 45 defaults. They are written out anyway:
 a default that flips in a future major is the kind of regression nobody
 notices, and an explicit `sandbox: true` states an intent a reviewer can check.
 
