@@ -135,9 +135,11 @@ code {
 :root {
   --gutter: 18px;
   --gap: 10px;
-  /* Below this a card cannot hold its two paths and three buttons, so the grid
-     stops trying to fit another column. */
-  --card-min: 350px;
+  /* Below this a card cannot hold its two paths and its buttons, so the grid
+     stops trying to fit another column. It was 350px for three buttons; the
+     quick command is a fourth, and at 350 the primary label gave way to an
+     ellipsis on every card rather than only on the crowded ones. */
+  --card-min: 420px;
 }
 
 .app {
@@ -1191,7 +1193,7 @@ select {
 /* Inside a grid, a project's services get columns of their own. Narrower than
    the top-level cards because they sit inside a frame with its own padding. */
 .list[data-layout='grid'] .group-body {
-  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--card-min) - 10px), 100%), 1fr));
 }
 
 /* Nested cards drop their own frame so the group's frame is the only one. */
