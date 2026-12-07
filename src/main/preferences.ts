@@ -4,9 +4,11 @@ import { mkdir } from 'node:fs/promises';
 import type { EngineSelection, UpdatePreferences } from '../models/index.js';
 import {
   ALL_ENGINES,
+  DEFAULT_QUICK_COMMAND,
   DEFAULT_UPDATE_PREFERENCES,
   parseEngineSelection,
   parseProjectRoots,
+  parseQuickCommand,
   parseStartupCommands,
   parseUpdatePreferences,
 } from '../models/index.js';
@@ -48,6 +50,8 @@ export interface Preferences {
    * `projectRoots` where the difference is load-bearing.
    */
   readonly startupCommands: Readonly<Record<string, string>>;
+  /** What the quick-command button runs. `''` means the button is off. */
+  readonly quickCommand: string;
   /**
    * Whether to look for a new release, when that last happened, and which
    * version the user has already waved away.
@@ -64,6 +68,7 @@ export interface Preferences {
 export const DEFAULT_PREFERENCES: Preferences = {
   engineSelection: ALL_ENGINES,
   startupCommands: {},
+  quickCommand: DEFAULT_QUICK_COMMAND,
   updates: DEFAULT_UPDATE_PREFERENCES,
 };
 
@@ -85,6 +90,7 @@ export async function loadPreferences(path: string): Promise<Preferences> {
     return {
       engineSelection: parseEngineSelection(record['engineSelection']),
       startupCommands: parseStartupCommands(record['startupCommands']),
+      quickCommand: parseQuickCommand(record['quickCommand']),
       updates: parseUpdatePreferences(record['updates']),
       ...(projectRoots === undefined ? {} : { projectRoots }),
     };

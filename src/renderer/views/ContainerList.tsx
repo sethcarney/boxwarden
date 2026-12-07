@@ -22,6 +22,7 @@ interface Props {
   readonly terminalName: string | undefined;
   readonly terminalAvailable: boolean;
   readonly startupCommandFor: (container: DevContainer) => string;
+  readonly quickCommand: string;
   readonly now: number;
   readonly isBusy: (id: DevContainer['id']) => boolean;
   readonly busyVerb: (id: DevContainer['id']) => LifecycleVerb | undefined;
@@ -52,6 +53,7 @@ interface Props {
   readonly onCloseWindow: (container: DevContainer) => void;
   readonly onOpen: (container: DevContainer) => void;
   readonly onOpenTerminal: (container: DevContainer) => void;
+  readonly onRunQuickCommand: (container: DevContainer) => void;
   readonly onStartupCommandChange: (container: DevContainer, command: string) => void;
   readonly onStartAll: (containers: readonly DevContainer[]) => void;
   readonly onStopAll: (containers: readonly DevContainer[]) => void;
@@ -74,6 +76,7 @@ export function ContainerList({
   terminalName,
   terminalAvailable,
   startupCommandFor,
+  quickCommand,
   now,
   isBusy,
   busyVerb,
@@ -93,6 +96,7 @@ export function ContainerList({
   onCloseWindow,
   onOpen,
   onOpenTerminal,
+  onRunQuickCommand,
   onStartupCommandChange,
   onStartAll,
   onStopAll,
@@ -109,6 +113,7 @@ export function ContainerList({
       terminalName={terminalName}
       terminalAvailable={terminalAvailable}
       startupCommand={startupCommandFor(container)}
+      quickCommand={quickCommand}
       busy={isBusy(container.id)}
       busyAction={busyVerb(container.id)}
       now={now}
@@ -129,6 +134,7 @@ export function ContainerList({
       onCloseWindow={onCloseWindow}
       onOpen={onOpen}
       onOpenTerminal={onOpenTerminal}
+      onRunQuickCommand={onRunQuickCommand}
       onStartupCommandChange={onStartupCommandChange}
     />
   );

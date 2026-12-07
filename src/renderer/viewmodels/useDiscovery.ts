@@ -5,6 +5,7 @@ import type {
   EditorId,
   EngineSelection,
   TerminalId,
+  TerminalLaunchMode,
 } from '../../models/index.js';
 import type { ActionResult, BoxwardenApi, DiscoverySnapshot } from '../../shared/ipc.js';
 import { canStart, canStop } from '../format.js';
@@ -25,7 +26,15 @@ export const REFRESH_INTERVAL_MS = 5_000;
 
 /** Which lifecycle action holds a container's busy claim. */
 export type LifecycleVerb =
-  'start' | 'stop' | 'kill' | 'open' | 'terminal' | 'rebuild' | 'remove' | 'close-window';
+  | 'start'
+  | 'stop'
+  | 'kill'
+  | 'open'
+  | 'terminal'
+  | 'quick-command'
+  | 'rebuild'
+  | 'remove'
+  | 'close-window';
 
 /**
  * One in-flight action's claim on one container.
@@ -97,6 +106,11 @@ export interface DiscoveryViewModel {
   readonly open: (container: DevContainer) => void;
   /** Open a shell in the container. No-op when no terminal emulator was found. */
   readonly openTerminal: (container: DevContainer) => void;
+  /**
+   * Open a terminal that runs the stored quick command. Here and not in
+   * `useTerminals` for the reason `openTerminal` is: it shares the busy set.
+   */
+  readonly runQuickCommand: (container: DevContainer) => void;
   readonly selectEngine: (selection: EngineSelection) => void;
 }
 
@@ -378,24 +392,52 @@ export function useDiscovery(
    * window. Sharing the set is also what keeps the card's buttons agreeing with
    * each other about whether anything is happening to it.
    */
-  const openTerminal = useCallback(
-    (container: DevContainer) => {
+  const launchTerminal = useCallback(
+    (container: DevContainer, mode: TerminalLaunchMode) => {
       if (api === undefined || terminalId === undefined) return;
-      void withBusy([container], 'terminal', async (): Promise<ActionResult> => {
-        const result = await api.openTerminal(container.id, terminalId);
-        if (result.ok) {
-          showInfo(`Opening a terminal in ${cardTitle(container)}…`);
-          return { ok: true };
-        }
-        rememberFallback(
-          result.command === undefined
-            ? undefined
-            : { label: 'Copy command', value: result.command },
-        );
-        return { ok: false, message: result.message };
-      });
+      const quick = mode === 'quick-command';
+      void withBusy(
+        [container],
+        quick ? 'quick-command' : 'terminal',
+        async (): Promise<ActionResult> => {
+          const result = await api.openTerminal(container.id, terminalId, mode);
+          if (result.ok) {
+            showInfo(
+              quick
+                ? `Running the quick command in ${cardTitle(container)}…`
+                : `Opening a terminal in ${cardTitle(container)}…`,
+            );
+            return { ok: true };
+          }
+          rememberFallback(
+            result.command === undefined
+              ? undefined
+              : { label: 'Copy command', value: result.command },
+          );
+          return { ok: false, message: result.message };
+        },
+      );
     },
     [api, terminalId, showInfo, rememberFallback, withBusy],
+  );
+
+  const openTerminal = useCallback(
+    (container: DevContainer) => {
+      launchTerminal(container, 'shell');
+    },
+    [launchTerminal],
+  );
+
+  /**
+   * The same launch with one more line in the script. The renderer says WHICH
+   * of the two it wants and nothing about what the command is: the main
+   * process runs its own stored copy.
+   */
+  const runQuickCommand = useCallback(
+    (container: DevContainer) => {
+      launchTerminal(container, 'quick-command');
+    },
+    [launchTerminal],
   );
 
   /**
@@ -479,6 +521,7 @@ export function useDiscovery(
     stopAll,
     open,
     openTerminal,
+    runQuickCommand,
     selectEngine,
   };
 }

@@ -13,6 +13,7 @@ import type {
   ProjectId,
   ProjectScan,
   TerminalId,
+  TerminalLaunchMode,
   UpdateStatus,
 } from '../models/index.js';
 
@@ -167,6 +168,10 @@ export type ProjectRootsResult =
   | { readonly ok: true; readonly cancelled: boolean }
   | { readonly ok: false; readonly message: string };
 
+export type QuickCommandResult =
+  | { readonly ok: true; readonly command: string }
+  | { readonly ok: false; readonly message: string };
+
 /** Same shape as `EditorOption`, for the terminal emulators found on this machine. */
 export interface TerminalOption {
   readonly id: TerminalId;
@@ -219,6 +224,8 @@ export const IPC = {
   openTerminal: 'boxwarden:open-terminal',
   getStartupCommands: 'boxwarden:get-startup-commands',
   setStartupCommand: 'boxwarden:set-startup-command',
+  getQuickCommand: 'boxwarden:get-quick-command',
+  setQuickCommand: 'boxwarden:set-quick-command',
   containerActivity: 'boxwarden:container-activity',
   gitStatus: 'boxwarden:git-status',
   listBranches: 'boxwarden:list-branches',
@@ -365,7 +372,16 @@ export interface BoxwardenApi {
    * then a function of what the main process already trusted, not of what the
    * message contained.
    */
-  openTerminal(id: ContainerId, terminalId: TerminalId): Promise<OpenTerminalResult>;
+  openTerminal(
+    id: ContainerId,
+    terminalId: TerminalId,
+    /**
+     * `'quick-command'` runs the stored quick command before handing over the
+     * shell. A closed selector, not data: it chooses between two things the
+     * main process already holds, and anything unrecognised is the plain shell.
+     */
+    mode?: TerminalLaunchMode,
+  ): Promise<OpenTerminalResult>;
 
   /** Keyed by `containerSettingsKey`, so the renderer can look one up per card. */
   getStartupCommands(): Promise<Readonly<Record<string, string>>>;
@@ -377,6 +393,20 @@ export interface BoxwardenApi {
    * a renderer cannot file a startup command against a folder it invented.
    */
   setStartupCommand(id: ContainerId, command: string): Promise<ActionResult>;
+
+  /**
+   * What the quick-command button runs, for every container. `''` when the
+   * user has turned the button off; `claude` until they say otherwise.
+   */
+  getQuickCommand(): Promise<string>;
+
+  /**
+   * Replace the quick command; an empty one turns the button off. Its own verb
+   * for the reason `setStartupCommand` is: it writes a preference that
+   * outlives the call. The answer carries the command as STORED (trimmed,
+   * capped), so the renderer shows what will actually run.
+   */
+  setQuickCommand(command: string): Promise<QuickCommandResult>;
 
   /**
    * ---- What is running inside ----

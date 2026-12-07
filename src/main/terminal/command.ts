@@ -217,6 +217,13 @@ export function containerShellScript(
     /** Where to start. Omitted when the container did not say. */
     readonly workspaceFolder?: ContainerPath;
     readonly startupCommand?: string;
+    /**
+     * Run after the startup command and before the shell is handed over. The
+     * quick-command button's whole payload: same quoting posture as the
+     * startup command, i.e. none, because it is user-authored shell code meant
+     * to run inside the container.
+     */
+    readonly quickCommand?: string;
   } = {},
 ): string {
   // This script is never a command-line argument — `CONTAINER_BOOTSTRAP`
@@ -253,6 +260,13 @@ export function containerShellScript(
 
   const startup = options.startupCommand?.trim();
   if (startup !== undefined && startup !== '') lines.push(startup);
+
+  // AFTER the startup command, because that is where the developer said the
+  // environment gets prepared, and NOT `exec`ed: when the program exits (or was
+  // never installed in this image) the window falls through to the shell below
+  // rather than closing on the one line that would have said why.
+  const quick = options.quickCommand?.trim();
+  if (quick !== undefined && quick !== '') lines.push(quick);
 
   lines.push(handover);
   return lines.join('\n');

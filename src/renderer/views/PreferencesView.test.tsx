@@ -12,6 +12,7 @@ function renderPreferences(overrides: Partial<ComponentProps<typeof PreferencesV
     onChangeView: vi.fn(),
     onChooseEditor: vi.fn(),
     onChooseTerminal: vi.fn(),
+    onChangeQuickCommand: vi.fn(),
   };
   render(
     <PreferencesView
@@ -24,6 +25,7 @@ function renderPreferences(overrides: Partial<ComponentProps<typeof PreferencesV
       terminals={[{ id: 'gnome-terminal', displayName: 'GNOME Terminal', available: true }]}
       terminalId="gnome-terminal"
       showTerminalPicker
+      quickCommand="claude"
       {...handlers}
       {...overrides}
     />,
@@ -76,5 +78,23 @@ describe('PreferencesView', () => {
   it('leaves the terminal picker out when there is nothing to choose between', () => {
     renderPreferences({ showTerminalPicker: false });
     expect(screen.queryByRole('combobox', { name: 'Terminal' })).toBeNull();
+  });
+
+  it('shows the quick command and commits an edit when the field is left', async () => {
+    const { onChangeQuickCommand } = renderPreferences();
+    const field = screen.getByRole('textbox', { name: 'Quick command' });
+    expect((field as HTMLInputElement).value).toBe('claude');
+
+    await userEvent.clear(field);
+    await userEvent.type(field, 'codex{Enter}');
+    expect(onChangeQuickCommand).toHaveBeenCalledWith('codex');
+  });
+
+  it('does not commit an edit that was abandoned with Escape', async () => {
+    const { onChangeQuickCommand } = renderPreferences();
+    const field = screen.getByRole('textbox', { name: 'Quick command' });
+    await userEvent.type(field, ' --continue{Escape}');
+    expect(onChangeQuickCommand).not.toHaveBeenCalled();
+    expect((field as HTMLInputElement).value).toBe('claude');
   });
 });

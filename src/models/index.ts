@@ -192,11 +192,16 @@ export type {
   TerminalArgumentEscaping,
   TerminalId,
   TerminalInvocation,
+  TerminalLaunchMode,
   TerminalTarget,
 } from './terminal.js';
 export {
+  DEFAULT_QUICK_COMMAND,
   MAX_STARTUP_COMMAND_LENGTH,
   normaliseStartupCommand,
+  parseQuickCommand,
   parseStartupCommands,
+  parseTerminalLaunchMode,
+  quickCommandName,
   withStartupCommand,
 } from './terminal.js';

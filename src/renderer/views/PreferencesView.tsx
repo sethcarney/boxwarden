@@ -1,5 +1,6 @@
 import type { EditorId, TerminalId } from '../../models/index.js';
 import type { EditorOption, TerminalOption } from '../../shared/ipc.js';
+import { QuickCommandField } from '../components/QuickCommandField.js';
 import { ViewPicker } from '../components/ViewPicker.js';
 import type { ButtonStyle, ViewPreferences } from '../view.js';
 import { BUTTON_STYLES } from '../view.js';
@@ -14,6 +15,8 @@ interface Props {
   readonly terminalId: TerminalId | undefined;
   readonly showTerminalPicker: boolean;
   readonly onChooseTerminal: (id: TerminalId) => void;
+  readonly quickCommand: string;
+  readonly onChangeQuickCommand: (command: string) => void;
 }
 
 const BUTTON_LABELS: Record<ButtonStyle, { readonly label: string; readonly hint: string }> = {
@@ -46,6 +49,8 @@ export function PreferencesView({
   terminalId,
   showTerminalPicker,
   onChooseTerminal,
+  quickCommand,
+  onChangeQuickCommand,
 }: Props) {
   return (
     <div className="prefs">
@@ -138,6 +143,17 @@ export function PreferencesView({
             </label>
           </div>
         )}
+
+        <div className="pref">
+          <div className="pref-text">
+            <span className="pref-name">Quick command</span>
+            <span className="pref-hint">
+              A second button beside Terminal on every running container, which opens a terminal and
+              runs this in it, then leaves you in the shell. Empty removes the button.
+            </span>
+          </div>
+          <QuickCommandField value={quickCommand} onCommit={onChangeQuickCommand} />
+        </div>
       </section>
     </div>
   );

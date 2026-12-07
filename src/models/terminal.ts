@@ -189,3 +189,71 @@ export function withStartupCommand(
   }
   return { ...commands, [key]: normalised };
 }
+
+// ---- The quick command ----
+
+/**
+ * The second terminal button: one command, set once in Preferences, that every
+ * card can launch straight into.
+ *
+ * Distinct from the startup command above in the two ways that matter. A
+ * startup command is per container and runs EVERY time a terminal opens there;
+ * the quick command is one global setting and runs only when its own button is
+ * clicked. So "open a shell" and "open a shell already running claude" are two
+ * buttons rather than one button with a setting to toggle between them.
+ */
+export const DEFAULT_QUICK_COMMAND = 'claude';
+
+/**
+ * The stored quick command, where `''` means the user turned the button off.
+ *
+ * An absent or malformed value yields the default, while an empty string is
+ * kept as empty: the same distinction `parseProjectRoots` draws between "never
+ * customised" and "removed on purpose". Folding the two would bring the button
+ * back on every launch for somebody who cleared it.
+ */
+export function parseQuickCommand(raw: unknown): string {
+  if (typeof raw !== 'string') return DEFAULT_QUICK_COMMAND;
+  return normaliseStartupCommand(raw) ?? '';
+}
+
+/**
+ * What a terminal should do once it is inside the container: hand over a shell,
+ * or run the quick command first.
+ *
+ * A closed set, and the only thing the renderer says about it. WHICH command
+ * the second arm runs is the main process's own stored copy, for the reason
+ * `openTerminal` refuses a startup command: what gets spawned is a function of
+ * what the main process already holds, never of what a message contained.
+ */
+export type TerminalLaunchMode = 'shell' | 'quick-command';
+
+/** Anything unrecognised is the plain shell, which runs nothing extra. */
+export function parseTerminalLaunchMode(raw: unknown): TerminalLaunchMode {
+  return raw === 'quick-command' ? 'quick-command' : 'shell';
+}
+
+/**
+ * A short name for the quick command's button: the program it runs.
+ *
+ * The first word that is not an environment assignment, without its directory,
+ * so `FOO=1 /usr/local/bin/claude --continue` is "claude". Undefined when the
+ * command is empty, which is how the button says it should not be drawn.
+ *
+ * It is a LABEL and nothing is launched from it, so a command it reads oddly
+ * (`(cd x && make)`) costs an odd label; the full text is in the tooltip.
+ */
+export function quickCommandName(command: string): string | undefined {
+  const words = command
+    .trim()
+    .split(/\s+/)
+    .filter((word) => word !== '');
+  const program = words.find((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) ?? words[0];
+  if (program === undefined) return undefined;
+  const base =
+    program
+      .split('/')
+      .filter((part) => part !== '')
+      .at(-1) ?? program;
+  return base.length > 24 ? `${base.slice(0, 23)}…` : base;
+}

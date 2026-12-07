@@ -8,6 +8,7 @@ import {
   canSelfUpdate,
   detectInstallKind,
   resolveProjectRoots,
+  parseQuickCommand,
   withStartupCommand,
 } from '../models/index.js';
 import { registerIpcHandlers } from './ipc.js';
@@ -400,6 +401,12 @@ void app.whenReady().then(async () => {
           ...preferences,
           startupCommands: withStartupCommand(preferences.startupCommands, key, command),
         });
+      },
+      quickCommand: () => preferences.quickCommand,
+      setQuickCommand: (command) => {
+        // Through the same parser the file is read with, so what is stored is
+        // exactly what a restart would load: trimmed, capped, `''` for off.
+        persist({ ...preferences, quickCommand: parseQuickCommand(command) });
       },
     },
     git: {

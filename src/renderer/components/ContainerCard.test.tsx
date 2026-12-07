@@ -53,6 +53,7 @@ function renderCard(
     onCloseWindow: vi.fn(),
     onOpen: vi.fn(),
     onOpenTerminal: vi.fn(),
+    onRunQuickCommand: vi.fn(),
     onStartupCommandChange: vi.fn(),
   };
   const { container: dom } = render(
@@ -319,6 +320,44 @@ describe('ContainerCard', () => {
       renderCard(devContainer(), { terminalAvailable: false, terminalName: undefined });
       const button = screen.getByRole('button', { name: 'Terminal' });
       expect(button.getAttribute('title')).toMatch(/No terminal emulator/i);
+    });
+  });
+
+  describe('the quick-command button', () => {
+    it('is named after the program and says the whole command in its tooltip', async () => {
+      const container = devContainer();
+      const { onRunQuickCommand } = renderCard(container, {
+        quickCommand: 'claude --continue',
+      });
+      const button = screen.getByRole('button', { name: 'claude' });
+      expect(button.getAttribute('title')).toContain('claude --continue');
+
+      await userEvent.click(button);
+      expect(onRunQuickCommand).toHaveBeenCalledWith(container);
+    });
+
+    it('is not drawn when no command is set', () => {
+      renderCard(devContainer(), { quickCommand: '' });
+      expect(screen.queryByRole('button', { name: 'claude' })).toBeNull();
+    });
+
+    it('is disabled for the reason Terminal is, when the container is not running', () => {
+      renderCard(
+        devContainer({
+          runtime: { state: 'exited', exitCode: 0, finishedAt: new Date(NOW - 3_600_000) },
+        }),
+        {
+          quickCommand: 'claude',
+        },
+      );
+      const button = screen.getByRole('button', { name: 'claude' });
+      expect(button.hasAttribute('disabled')).toBe(true);
+      expect(button.getAttribute('title')).toMatch(/running container/i);
+    });
+
+    it('keeps its name under the icons style', () => {
+      renderCard(devContainer(), { quickCommand: 'claude', buttons: 'icons' });
+      expect(screen.getByRole('button', { name: 'claude' })).toBeTruthy();
     });
   });
 

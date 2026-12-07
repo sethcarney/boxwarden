@@ -118,6 +118,34 @@ describe('containerShellScript', () => {
     expect(startup).toBeLessThan(script.indexOf('exec "${BASH:-sh}"'));
   });
 
+  /**
+   * The order is the feature: the startup command is where the developer said
+   * the environment gets prepared, so the quick command runs inside it.
+   */
+  it('runs the quick command after the startup command and before the shell', () => {
+    const lines = containerShellScript({
+      startupCommand: 'source .env',
+      quickCommand: 'claude',
+    }).split('\n');
+    expect(lines.slice(-3)).toEqual(['source .env', 'claude', 'exec "${BASH:-sh}" -i']);
+  });
+
+  /**
+   * Not `exec claude`: when the program exits, or is not installed in this
+   * image, the window has to fall through to a shell rather than close on the
+   * one line that said why.
+   */
+  it('does not exec the quick command, so the window outlives it', () => {
+    const script = containerShellScript({ quickCommand: 'claude' });
+    expect(script).not.toContain('exec claude');
+    expect(script.split('\n').at(-1)).toBe('exec "${BASH:-sh}" -i');
+  });
+
+  it('treats an empty quick command as no quick command', () => {
+    expect(containerShellScript({ quickCommand: '' })).toBe(containerShellScript());
+    expect(containerShellScript({ quickCommand: '  ' })).toBe(containerShellScript());
+  });
+
   it('does not background the startup command', () => {
     // Deliberate: a dev server should hold the window and show its output, and
     // interrupting it should land in a shell rather than close the terminal.

@@ -25,6 +25,12 @@ export interface TerminalsViewModel {
   /** '' when none is set — the card's input is controlled either way. */
   readonly startupCommandFor: (container: DevContainer) => string;
   readonly setStartupCommand: (container: DevContainer, command: string) => void;
+  /**
+   * What the quick-command button runs, for every container. '' while it is
+   * unread or turned off, which is how the cards know not to draw the button.
+   */
+  readonly quickCommand: string;
+  readonly setQuickCommand: (command: string) => void;
 }
 
 /**
@@ -51,6 +57,7 @@ export function useTerminals(
   const [terminals, setTerminals] = useState<readonly TerminalOption[]>([]);
   const [terminalId, setTerminalId] = useState<TerminalId | undefined>(undefined);
   const [startupCommands, setStartupCommands] = useState<Readonly<Record<string, string>>>({});
+  const [quickCommand, setQuickCommandState] = useState('');
   const mounted = useMounted();
 
   const { showError, showThrown } = notices;
@@ -86,6 +93,19 @@ export function useTerminals(
       () => {
         // An unreadable preferences file means no startup commands, which is
         // also exactly what a first run looks like. Nothing to say.
+      },
+    );
+  }, [api, mounted]);
+
+  useEffect(() => {
+    if (api === undefined) return;
+    void api.getQuickCommand().then(
+      (found) => {
+        if (mounted.current) setQuickCommandState(found);
+      },
+      () => {
+        // Same as the two reads above: no button is the honest rendering of
+        // "could not ask", and the Preferences field still shows as empty.
       },
     );
   }, [api, mounted]);
@@ -135,6 +155,25 @@ export function useTerminals(
     [api, mounted, showError, showThrown],
   );
 
+  const setQuickCommand = useCallback(
+    (command: string) => {
+      if (api === undefined) return;
+      void api.setQuickCommand(command).then(
+        (result) => {
+          if (!mounted.current) return;
+          // The STORED command, not the typed one: the main process trims and
+          // caps it, and the button's label is derived from what will run.
+          if (result.ok) setQuickCommandState(result.command);
+          else showError(result.message);
+        },
+        (error: unknown) => {
+          showThrown(error);
+        },
+      );
+    },
+    [api, mounted, showError, showThrown],
+  );
+
   const selectedTerminal = terminals.find((terminal) => terminal.id === terminalId);
 
   return {
@@ -147,5 +186,7 @@ export function useTerminals(
     chooseTerminal,
     startupCommandFor,
     setStartupCommand,
+    quickCommand,
+    setQuickCommand,
   };
 }

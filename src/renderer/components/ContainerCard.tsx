@@ -30,6 +30,7 @@ import {
   openBlockedReason,
   portLabel,
   sshAgentBadge,
+  quickCommandAction,
   terminalBlockedReason,
   visiblePorts,
 } from '../presenters.js';
@@ -52,6 +53,8 @@ interface Props {
   readonly terminalAvailable: boolean;
   /** '' when none is set. */
   readonly startupCommand: string;
+  /** The global quick command; '' draws no button. Optional so a caller with none says nothing. */
+  readonly quickCommand?: string;
   readonly busy: boolean;
   /**
    * Which action is holding the busy claim — see `busyVerb` in `useDiscovery`.
@@ -122,6 +125,7 @@ interface Props {
   readonly onCloseWindow: (container: DevContainer) => void;
   readonly onOpen: (container: DevContainer) => void;
   readonly onOpenTerminal: (container: DevContainer) => void;
+  readonly onRunQuickCommand?: (container: DevContainer) => void;
   readonly onStartupCommandChange: (container: DevContainer, command: string) => void;
 }
 
@@ -140,6 +144,7 @@ export function ContainerCard({
   terminalName,
   terminalAvailable,
   startupCommand,
+  quickCommand = '',
   busy,
   busyAction,
   now,
@@ -158,12 +163,14 @@ export function ContainerCard({
   onCloseWindow,
   onOpen,
   onOpenTerminal,
+  onRunQuickCommand,
   onStartupCommandChange,
 }: Props) {
   const unresolved = container.localFolder.kind === 'unresolved';
   const ports = visiblePorts(container);
   const blocked = openBlockedReason(container, editorAvailable, editorName);
   const terminalBlocked = terminalBlockedReason(container, terminalAvailable, terminalName);
+  const quick = quickCommandAction(quickCommand, terminalBlocked);
   const agent = sshAgentBadge(container.sshAgent);
   const badges = agentBadges(claude);
   const attached = editorBadge(editor);
@@ -430,6 +437,23 @@ export function ContainerCard({
             }}
           >
             <ActionLabel icon="terminal" style={buttons} text="Terminal" />
+          </button>
+        )}
+
+        {/* Beside Terminal because it IS a terminal, with one more line run in
+            it. Absent rather than disabled when no command is set: a greyed
+            button with nothing behind it is a question on every card. */}
+        {missing === undefined && quick !== undefined && onRunQuickCommand !== undefined && (
+          <button
+            type="button"
+            className="quick-command"
+            disabled={busy || terminalBlocked !== undefined}
+            title={quick.title}
+            onClick={() => {
+              onRunQuickCommand(container);
+            }}
+          >
+            <ActionLabel icon="quick-command" style={buttons} text={quick.label} />
           </button>
         )}
 

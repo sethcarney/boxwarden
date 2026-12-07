@@ -24,6 +24,7 @@ import {
   enginesFrom,
   hostPlatform,
   parseEngineSelection,
+  parseTerminalLaunchMode,
   planWindowClose,
   readableHostFolder,
 } from '../models/index.js';
@@ -38,6 +39,7 @@ import type {
   OpenInEditorResult,
   OpenTerminalResult,
   ProjectRootsResult,
+  QuickCommandResult,
   TerminalOption,
 } from '../shared/ipc.js';
 import type { DockerBackend } from './docker/backend.js';
@@ -127,6 +129,9 @@ export interface TerminalsContext {
   startupCommands(): Readonly<Record<string, string>>;
   /** `key` is a `containerSettingsKey` derived here, never a renderer-supplied string. */
   setStartupCommand(key: string, command: string): void;
+  /** The stored quick command; `''` when the user turned the button off. */
+  quickCommand(): string;
+  setQuickCommand(command: string): void;
 }
 
 /** What `workingTree` answers with — the two counts the chip can show. */
@@ -733,7 +738,7 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   handle<OpenTerminalResult>(
     IPC.openTerminal,
-    async (rawId, rawTerminalId) => {
+    async (rawId, rawTerminalId, rawMode) => {
       const container = known.get(rawId as ContainerId);
       if (container === undefined) {
         return {
@@ -785,12 +790,30 @@ export function registerIpcHandlers(context: IpcContext): void {
       // its own copy of the container, and its own copy of the workspace
       // folder. The renderer never gets to say what runs, or where.
       const startupCommand = context.terminals.startupCommands()[containerSettingsKey(container)];
+
+      // The mode is a closed selector and the command is the stored one. A
+      // click on a button that should not have been there (the command was
+      // cleared a moment ago) is refused rather than quietly opening a plain
+      // shell, which would look like the command ran and did nothing.
+      const quickCommand =
+        parseTerminalLaunchMode(rawMode) === 'quick-command'
+          ? context.terminals.quickCommand()
+          : undefined;
+      if (quickCommand === '') {
+        return {
+          ok: false,
+          code: 'launch-failed',
+          message: 'There is no quick command to run. Set one in Preferences.',
+        };
+      }
+
       const script = containerShellScript({
         // exactOptionalPropertyTypes: an absent value is an absent key.
         ...(container.workspaceFolder === undefined
           ? {}
           : { workspaceFolder: container.workspaceFolder }),
         ...(startupCommand === undefined ? {} : { startupCommand }),
+        ...(quickCommand === undefined ? {} : { quickCommand }),
       });
       const exec = containerExecArgv({
         cli,
@@ -864,6 +887,25 @@ export function registerIpcHandlers(context: IpcContext): void {
         typeof rawCommand === 'string' ? rawCommand : '',
       );
       return Promise.resolve({ ok: true });
+    },
+    (message) => ({ ok: false, message }),
+  );
+
+  handle<string>(
+    IPC.getQuickCommand,
+    () => Promise.resolve(context.terminals.quickCommand()),
+    () => '',
+  );
+
+  handle<QuickCommandResult>(
+    IPC.setQuickCommand,
+    (rawCommand) => {
+      // User-authored shell code, stored as typed apart from the trim and the
+      // cap. It is not escaped for the reason the startup command is not: it is
+      // MEANT to be shell, and it only ever runs inside a container, from a
+      // script that reaches it base64-encoded.
+      context.terminals.setQuickCommand(typeof rawCommand === 'string' ? rawCommand : '');
+      return Promise.resolve({ ok: true, command: context.terminals.quickCommand() });
     },
     (message) => ({ ok: false, message }),
   );

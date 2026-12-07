@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_STARTUP_COMMAND_LENGTH,
   normaliseStartupCommand,
+  parseQuickCommand,
   parseStartupCommands,
+  parseTerminalLaunchMode,
+  quickCommandName,
   withStartupCommand,
 } from './terminal.js';
 
@@ -83,5 +86,74 @@ describe('withStartupCommand', () => {
   it('does not mutate the map it was given', () => {
     withStartupCommand(base, 'a', 'changed');
     expect(base['a']).toBe('one');
+  });
+});
+
+describe('parseQuickCommand', () => {
+  it('is claude until the user says otherwise', () => {
+    expect(parseQuickCommand(undefined)).toBe('claude');
+  });
+
+  it.each([null, 7, ['claude'], { command: 'claude' }])(
+    'falls back to the default for %j rather than throwing',
+    (raw) => {
+      expect(parseQuickCommand(raw)).toBe('claude');
+    },
+  );
+
+  /**
+   * The distinction `parseProjectRoots` draws: never set, versus cleared on
+   * purpose. Folding them brings the button back on every launch.
+   */
+  it('keeps an empty command empty, because that is the user turning it off', () => {
+    expect(parseQuickCommand('')).toBe('');
+    expect(parseQuickCommand('   ')).toBe('');
+  });
+
+  it('trims and caps like a startup command', () => {
+    expect(parseQuickCommand('  claude --continue \n')).toBe('claude --continue');
+    expect(parseQuickCommand('x'.repeat(MAX_STARTUP_COMMAND_LENGTH + 50))).toHaveLength(
+      MAX_STARTUP_COMMAND_LENGTH,
+    );
+  });
+});
+
+describe('parseTerminalLaunchMode', () => {
+  it('recognises the quick command', () => {
+    expect(parseTerminalLaunchMode('quick-command')).toBe('quick-command');
+  });
+
+  it.each([undefined, null, 'shell', 'QUICK-COMMAND', 'claude; rm -rf /', 1, {}])(
+    'treats %j as a plain shell, which runs nothing extra',
+    (raw) => {
+      expect(parseTerminalLaunchMode(raw)).toBe('shell');
+    },
+  );
+});
+
+describe('quickCommandName', () => {
+  it.each([
+    ['claude', 'claude'],
+    ['claude --dangerously-skip-permissions', 'claude'],
+    ['  /usr/local/bin/claude --continue', 'claude'],
+    ['FOO=1 BAR=2 codex exec', 'codex'],
+    ['bun run dev', 'bun'],
+  ])('names %j as %j', (command, name) => {
+    expect(quickCommandName(command)).toBe(name);
+  });
+
+  it('has no name for no command, which is how the button knows not to exist', () => {
+    expect(quickCommandName('')).toBeUndefined();
+    expect(quickCommandName('   ')).toBeUndefined();
+  });
+
+  it('falls back to the first word when the command is only an assignment', () => {
+    expect(quickCommandName('FOO=1')).toBe('FOO=1');
+  });
+
+  it('shortens a name that would widen the action bar', () => {
+    const name = quickCommandName('a'.repeat(60));
+    expect(name).toHaveLength(24);
+    expect(name?.endsWith('…')).toBe(true);
   });
 });

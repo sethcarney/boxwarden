@@ -51,9 +51,12 @@ const api: BoxwardenApi = {
   addProjectRoot: () => ipcRenderer.invoke(IPC.addProjectRoot),
   removeProjectRoot: (root) => ipcRenderer.invoke(IPC.removeProjectRoot, root),
   listTerminals: () => ipcRenderer.invoke(IPC.listTerminals),
-  openTerminal: (id, terminalId) => ipcRenderer.invoke(IPC.openTerminal, id, terminalId),
+  openTerminal: (id, terminalId, mode) =>
+    ipcRenderer.invoke(IPC.openTerminal, id, terminalId, mode),
   getStartupCommands: () => ipcRenderer.invoke(IPC.getStartupCommands),
   setStartupCommand: (id, command) => ipcRenderer.invoke(IPC.setStartupCommand, id, command),
+  getQuickCommand: () => ipcRenderer.invoke(IPC.getQuickCommand),
+  setQuickCommand: (command) => ipcRenderer.invoke(IPC.setQuickCommand, command),
   // An array crosses as a copy, so the main process cannot be handed a live
   // renderer object here — and it re-validates every id against its own last
   // container list regardless.

@@ -73,6 +73,69 @@ describe('useTerminals', () => {
     expect(notices.showError).not.toHaveBeenCalled();
   });
 
+  describe('the quick command', () => {
+    it('reads the stored command once', async () => {
+      const api = fakeApi({ quickCommand: 'claude --continue' });
+      const { result } = renderHook(() => useTerminals(api, stubNotices()));
+
+      await waitFor(() => {
+        expect(result.current.quickCommand).toBe('claude --continue');
+      });
+      expect(api.getQuickCommand).toHaveBeenCalledTimes(1);
+    });
+
+    /**
+     * The main process trims and caps, and the button's label is derived from
+     * what will run, so the hook shows the answer rather than the keystrokes.
+     */
+    it('shows the command as the main process stored it, not as it was typed', async () => {
+      const api = fakeApi();
+      const { result } = renderHook(() => useTerminals(api, stubNotices()));
+      await waitFor(() => {
+        expect(result.current.quickCommand).toBe('claude');
+      });
+
+      act(() => {
+        result.current.setQuickCommand('  codex  ');
+      });
+
+      await waitFor(() => {
+        expect(result.current.quickCommand).toBe('codex');
+      });
+      expect(api.setQuickCommand).toHaveBeenCalledWith('  codex  ');
+    });
+
+    it('reports a refused change and keeps the old command', async () => {
+      const api = fakeApi();
+      api.setQuickCommand.mockResolvedValue({ ok: false, message: 'could not save' });
+      const notices = stubNotices();
+      const { result } = renderHook(() => useTerminals(api, notices));
+      await waitFor(() => {
+        expect(result.current.quickCommand).toBe('claude');
+      });
+
+      act(() => {
+        result.current.setQuickCommand('codex');
+      });
+
+      await waitFor(() => {
+        expect(notices.showError).toHaveBeenCalledWith('could not save');
+      });
+      expect(result.current.quickCommand).toBe('claude');
+    });
+
+    it('has no command, and so no button, when the bridge cannot be asked', async () => {
+      const api = fakeApi();
+      api.getQuickCommand.mockRejectedValue(new Error('no bridge'));
+      const { result } = renderHook(() => useTerminals(api, stubNotices()));
+
+      await waitFor(() => {
+        expect(api.getQuickCommand).toHaveBeenCalled();
+      });
+      expect(result.current.quickCommand).toBe('');
+    });
+  });
+
   describe('startup commands', () => {
     /**
      * Keyed by host folder rather than container id, so a rebuild — which

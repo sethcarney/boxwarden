@@ -41,6 +41,7 @@ import {
   editorDisplayName,
   isWorking,
   projectName,
+  quickCommandName,
   shortCommit,
   treeBlockedReason,
 } from '../models/index.js';
@@ -215,6 +216,28 @@ export function terminalBlockedReason(
   return terminalName === undefined
     ? 'No terminal emulator boxwarden recognises was found on this machine.'
     : `${terminalName} was not found on this machine.`;
+}
+
+/**
+ * The quick-command button beside Terminal, or undefined when there is no
+ * command to run and so no button to draw.
+ *
+ * The label is the program's name and the tooltip is the whole command: the
+ * button has to be narrow enough to sit in a bar that never wraps, and a
+ * button that runs something has to be able to say exactly what.
+ */
+export function quickCommandAction(
+  quickCommand: string,
+  terminalBlocked: string | undefined,
+): { readonly label: string; readonly title: string } | undefined {
+  const label = quickCommandName(quickCommand);
+  if (label === undefined) return undefined;
+  return {
+    label,
+    title:
+      terminalBlocked ??
+      `Open a terminal in this container and run: ${quickCommand.trim()}. Change it in Preferences.`,
+  };
 }
 
 /**
