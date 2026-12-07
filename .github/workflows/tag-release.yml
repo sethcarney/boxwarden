@@ -57,10 +57,21 @@ jobs:
 
       # No dependency install: the script uses the runner's own node and
       # imports nothing outside scripts/.
+      # Listed here, not looked up by the script, so the script never makes a
+      # network request with something it read out of package.json in it. A
+      # failed listing fails the job: "could not look" must not reach the next
+      # step as "no tags".
+      - name: List the existing tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" \
+            --jq '.[].ref' > "$RUNNER_TEMP/release-tags.txt"
+
       - name: Decide
         id: plan
         env:
-          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAGS_FILE: ${{ runner.temp }}/release-tags.txt
         run: node scripts/release-tag.mjs
 
       # Through the API rather than `git push`, so no credential is ever

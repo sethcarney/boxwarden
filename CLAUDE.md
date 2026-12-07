@@ -1231,8 +1231,10 @@ GitHub release. A tag pushed by hand still starts `release.yml` directly.
 - **The trigger is the file, the decision is the tag.** A dependency bump
   changes `package.json` and not the version; the tag exists, the run is a
   green no-op. `scripts/release-tag.mjs` holds the decision and is tested. It
-  refuses an invalid version or `0.0.0` BEFORE creating anything, and treats
-  any answer from GitHub other than 200 or 404 as "could not tell", never as
+  refuses an invalid version or `0.0.0` BEFORE creating anything. It makes no
+  network request: the workflow lists the existing tags with `gh api` and the
+  script compares against that list, so nothing read from `package.json` is
+  ever sent anywhere. A listing that failed fails the job, never reads as
   "no such tag".
 - **The release is dispatched, not left to the tag.** A tag created with the
   workflow's `GITHUB_TOKEN` does not fire `on: push` in another workflow;

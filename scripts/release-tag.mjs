@@ -17,7 +17,7 @@
  * placeholder fails here, in seconds, with nothing created.
  *
  * Usage, in the workflow:
- *   node scripts/release-tag.mjs      # reads GITHUB_REPOSITORY and GH_TOKEN
+ *   node scripts/release-tag.mjs      # reads the tag listing at RELEASE_TAGS_FILE
  *
  * It only DECIDES. Creating the tag and starting the release are steps in the
  * workflow, so the two writes are visible in the YAML beside the permissions
@@ -59,18 +59,22 @@ export function planReleaseTag({ version, tagExists }) {
 }
 
 /**
- * What a GitHub "get a reference" response means for "does this tag exist".
+ * Whether a tag is in a listing of refs, one `refs/tags/<name>` per line.
  *
- * Only 200 and 404 are answers. Anything else (a 403 from a token without
- * access, a 5xx) is "could not tell", and it throws rather than reading as
- * "no such tag": the next step would then try to create a tag on a guess.
+ * The listing is made by the workflow, with `gh api`, before this runs. This
+ * script therefore makes no network request of its own: what it reads from
+ * package.json is compared against a list and never sent anywhere.
  *
- * @param {number} status
+ * An exact line match, so `v1.2.0` is not found in `refs/tags/v1.2.0-rc.1`.
+ *
+ * @param {string} listing
+ * @param {string} tag
  */
-export function tagExistsFromStatus(status) {
-  if (status === 200) return true;
-  if (status === 404) return false;
-  throw new Error(`Could not tell whether the tag exists: GitHub answered ${String(status)}.`);
+export function tagExistsIn(listing, tag) {
+  return listing
+    .split('\n')
+    .map((line) => line.trim())
+    .includes(`refs/tags/${tag}`);
 }
 
 // The shell. Skipped when this file is imported by its test.
@@ -78,30 +82,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const manifest = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
   const { version } = JSON.parse(readFileSync(manifest, 'utf8'));
 
-  const repository = process.env['GITHUB_REPOSITORY'];
-  const token = process.env['GH_TOKEN'];
-  if (!repository || !token) {
-    console.error('GITHUB_REPOSITORY and GH_TOKEN are required: this asks GitHub about a tag.');
+  // No listing is "could not tell", and it stops here rather than reading as
+  // "no such tag": the next step would then create a tag on a guess. A step
+  // that failed to list never gets this far, because it fails the job itself.
+  const listingPath = process.env['RELEASE_TAGS_FILE'];
+  if (!listingPath) {
+    console.error('RELEASE_TAGS_FILE is required: the list of tags that already exist.');
     process.exit(1);
   }
-
-  // Asked only for a version that could be released at all, so a malformed
-  // version never ends up inside a URL.
-  let tagExists = false;
-  if (checkReleaseVersion({ version }).ok) {
-    const api = process.env['GITHUB_API_URL'] ?? 'https://api.github.com';
-    const response = await fetch(
-      `${api}/repos/${repository}/git/ref/tags/${encodeURIComponent(`v${String(version)}`)}`,
-      {
-        headers: {
-          Accept: 'application/vnd.github+json',
-          Authorization: `Bearer ${token}`,
-          'X-GitHub-Api-Version': '2022-11-28',
-        },
-      },
-    );
-    tagExists = tagExistsFromStatus(response.status);
-  }
+  const tagExists = tagExistsIn(readFileSync(listingPath, 'utf8'), `v${String(version)}`);
 
   const plan = planReleaseTag({ version, tagExists });
   if (plan.action === 'refuse') {

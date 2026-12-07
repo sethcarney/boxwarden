@@ -4,7 +4,7 @@
  * is watching, and what it creates cannot be taken back.
  */
 import { describe, expect, it } from 'vitest';
-import { planReleaseTag, tagExistsFromStatus } from './release-tag.mjs';
+import { planReleaseTag, tagExistsIn } from './release-tag.mjs';
 
 describe('planReleaseTag', () => {
   it('releases a version that has no tag yet', () => {
@@ -46,17 +46,25 @@ describe('planReleaseTag', () => {
   });
 });
 
-describe('tagExistsFromStatus', () => {
-  it('reads 200 as a tag that exists and 404 as one that does not', () => {
-    expect(tagExistsFromStatus(200)).toBe(true);
-    expect(tagExistsFromStatus(404)).toBe(false);
+describe('tagExistsIn', () => {
+  const listing = 'refs/tags/v0.5.0\nrefs/tags/v0.6.0-rc.1\nrefs/tags/v1.0.0\n';
+
+  it('finds a tag that is listed', () => {
+    expect(tagExistsIn(listing, 'v0.5.0')).toBe(true);
+    expect(tagExistsIn(listing, 'v1.0.0')).toBe(true);
   });
 
-  /**
-   * "Could not look" must not read as "not there": the next step creates a
-   * tag, and it would be creating one on a guess.
-   */
-  it.each([401, 403, 429, 500, 503])('throws on %i instead of guessing', (status) => {
-    expect(() => tagExistsFromStatus(status)).toThrow(/Could not tell/);
+  /** A candidate must not stand in for the release it leads to, nor 1.0.0 for 1.0.0-rc.1. */
+  it('matches the whole name, not a prefix of one', () => {
+    expect(tagExistsIn(listing, 'v0.6.0')).toBe(false);
+    expect(tagExistsIn(listing, 'v1.0')).toBe(false);
+  });
+
+  it('finds nothing in a repository with no tags', () => {
+    expect(tagExistsIn('', 'v0.6.0')).toBe(false);
+  });
+
+  it('tolerates Windows line endings', () => {
+    expect(tagExistsIn('refs/tags/v0.6.0\r\n', 'v0.6.0')).toBe(true);
   });
 });
