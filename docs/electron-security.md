@@ -74,6 +74,12 @@ direction: the renderer sends the command text, and the main process derives
 the key it is filed under. A renderer cannot write a startup command against a
 folder it invented, nor run one it merely claimed was stored.
 
+The quick command is the same rule with one more piece. `openTerminal` takes a
+`mode`, and it is a closed selector (`'shell'` or `'quick-command'`, anything
+else read as `'shell'`), not the command: the text that runs is the main
+process's own stored copy. `setQuickCommand` is where that text crosses the
+bridge, as user-authored shell code that only ever runs inside a container.
+
 ### The renderer never names a path
 
 The unbuilt-projects feature added four verbs, and all four keep filesystem

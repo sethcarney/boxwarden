@@ -40,21 +40,21 @@ docker run -e GITHUB_AUTH_TOKEN="$(gh auth token)" \
 
 Every check that a file can answer, and the file that answers it.
 
-| Check                      | Answered by                                                                                         |
-| -------------------------- | --------------------------------------------------------------------------------------------------- |
-| **Dangerous-Workflow**     | No `pull_request_target` anywhere; no `${{ github.event.* }}` interpolated into a `run:` block      |
-| **Token-Permissions**      | Top-level `permissions:` on all four workflows; `contents: write` only in the one job that releases |
-| **Pinned-Dependencies**    | Every action pinned to a full commit SHA with a `# vX.Y.Z` comment; `bun install --frozen-lockfile` |
-| **Dependency-Update-Tool** | `.github/dependabot.yml` — bun, github-actions, devcontainers                                       |
-| **SAST**                   | `.github/workflows/codeql.yml`, `security-extended`, plus the type-aware ESLint in `bun run check`  |
-| **Fuzzing**                | fast-check property tests: `*.property.test.ts` beside the functions they cover                     |
-| **Security-Policy**        | [`SECURITY.md`](../SECURITY.md)                                                                     |
-| **License**                | `LICENSE` (MIT)                                                                                     |
-| **Binary-Artifacts**       | Nothing executable is committed; `resources/icon.png` is an image                                   |
-| **Signed-Releases**        | cosign bundles + SLSA provenance in `.github/workflows/release.yml`                                 |
-| **CI-Tests**               | `.github/workflows/check.yml` on every pull request                                                 |
-| **Vulnerabilities**        | Nothing to configure — Dependabot keeps the tree current, and this is what proves it                |
-| **Maintained**             | Nothing to configure — commit and issue activity over the last 90 days                              |
+| Check                      | Answered by                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------- |
+| **Dangerous-Workflow**     | No `pull_request_target` anywhere; no `${{ github.event.* }}` interpolated into a `run:` block          |
+| **Token-Permissions**      | Top-level `permissions:` on all five workflows; `contents: write` only in the jobs that tag and release |
+| **Pinned-Dependencies**    | Every action pinned to a full commit SHA with a `# vX.Y.Z` comment; `bun install --frozen-lockfile`     |
+| **Dependency-Update-Tool** | `.github/dependabot.yml` — bun, github-actions, devcontainers                                           |
+| **SAST**                   | `.github/workflows/codeql.yml`, `security-extended`, plus the type-aware ESLint in `bun run check`      |
+| **Fuzzing**                | fast-check property tests: `*.property.test.ts` beside the functions they cover                         |
+| **Security-Policy**        | [`SECURITY.md`](../SECURITY.md)                                                                         |
+| **License**                | `LICENSE` (MIT)                                                                                         |
+| **Binary-Artifacts**       | Nothing executable is committed; `resources/icon.png` is an image                                       |
+| **Signed-Releases**        | cosign bundles + SLSA provenance in `.github/workflows/release.yml`                                     |
+| **CI-Tests**               | `.github/workflows/check.yml` on every pull request                                                     |
+| **Vulnerabilities**        | Nothing to configure — Dependabot keeps the tree current, and this is what proves it                    |
+| **Maintained**             | Nothing to configure — commit and issue activity over the last 90 days                                  |
 
 Three of the eighteen cannot be answered from inside the repository at all:
 **Branch-Protection**, **Code-Review** and **CII-Best-Practices**. They are the

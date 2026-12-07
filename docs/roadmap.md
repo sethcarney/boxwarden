@@ -440,7 +440,7 @@ plumbing the backend does not have yet.
   reader pass.
 - **Window state.** Size and position are not persisted.
 - **CI on more than one OS.** `check.yml` runs the gate on every PR and on
-  pushes to `main`, and `release.yml` builds all three platforms on a tag — but
+  pushes to `main`, and `release.yml` builds all three platforms for every version bump — but
   the gate itself only ever runs on Linux. The Windows-specific code
   (`docker/wsl.ts`, the `wt.exe` and `conhost.exe` rows in
   `terminal/targets.ts`) now works on a real Windows machine, which is exactly

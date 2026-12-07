@@ -11,6 +11,13 @@ name: release
 #     another. `verify` fails the run in seconds rather than after three
 #     ten-minute builds — see scripts/check-release-version.mjs.
 #
+#   - **The tag normally comes from tag-release.yml, not from a person.** A
+#     version bump merged to main is tagged there and this workflow is started
+#     on that tag with `workflow_dispatch`, because a tag created by a
+#     workflow's own token does not fire `on: push` here. Dispatched on a tag,
+#     `github.ref_type` is `tag` and everything below behaves exactly as it
+#     does for a pushed one. A tag pushed by hand still works.
+#
 #   - **One job per OS, because cross-building mostly does not work.** A dmg
 #     needs macOS, an NSIS installer needs Windows (or Wine), Linux targets
 #     need Linux. This is the same constraint docs/running.md states for
@@ -47,9 +54,15 @@ on:
       # v-prefixed semver only. `verify` re-checks the exact spelling; this
       # pattern's job is to keep unrelated tags from starting a build at all.
       - 'v*'
-  # The dry run. Builds all three platforms and uploads the artefacts without
-  # creating a release, so the pipeline can be exercised — and the installers
-  # can be opened on a real machine — before a tag exists to be lived with.
+  # Two uses, told apart by the ref it is run on.
+  #
+  # On a TAG it is the real release: this is how tag-release.yml starts one,
+  # and how to restart one by hand (Run workflow, choose the tag).
+  #
+  # On a BRANCH it is the dry run. It builds all three platforms and uploads
+  # the artefacts without creating a release, so the pipeline can be exercised
+  # — and the installers can be opened on a real machine — before a tag exists
+  # to be lived with.
   workflow_dispatch:
 
 # A release is not cancellable-in-progress the way a PR check is: a half-run

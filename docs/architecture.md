@@ -615,6 +615,16 @@ that evaporates on rebuild is worse than none. Compose members append their
 container name, since every service in a project shares one folder label. The
 map lives in `preferences.json` beside the engine selection and the scan roots.
 
+**The quick command.** One more command, global rather than per container, with
+a button of its own beside Terminal: open a terminal and run this in it, then
+hand over the shell. It defaults to `claude` and is changed, or cleared to
+remove the button, on the Preferences screen. It runs after the startup
+command, because that is where the environment gets prepared, and it is not
+`exec`ed, so a program that exits or was never installed leaves a shell behind
+rather than a closed window. The renderer asks for it with a closed `mode` on
+`openTerminal` and never sends the command itself; the main process runs its
+own stored copy, encoded the same way as everything else in the script.
+
 ## What is running inside: Claude Code, and attached editors
 
 A card says what the container _is_. It also says, when it can, what is

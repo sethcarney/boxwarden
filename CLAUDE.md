@@ -37,7 +37,7 @@ bun run dist:mac / dist:linux / dist:win
 bun run icons:generate          # regenerate resources/icons/ from resources/icon.png (needs ImageMagick)
 bun run check:icons             # the Linux icon set is complete and current — part of `check`
 
-bun run check:release-version   # tag vs package.json — run before tagging, not part of `check`
+bun run check:release-version   # tag vs package.json — run before merging a version bump, not part of `check`
 
 bun run devcontainer:open   # devcontainer up, then attach an editor to it (scripts/devcontainer-open.mjs)
 ```
@@ -153,7 +153,7 @@ Four conventions hold this together:
   is an arm of `UpdateStatus` instead, so it renders where the answer would
   have.
 
-**The IPC surface is twenty-eight narrow verbs**, see `src/shared/ipc.ts`, all
+**The IPC surface is thirty narrow verbs**, see `src/shared/ipc.ts`, all
 declared as a `BoxwardenApi` interface consumed by the renderer without
 importing Electron. They fall into three groups by cadence:
 
@@ -176,7 +176,8 @@ importing Electron. They fall into three groups by cadence:
   process no other verb can, which is the bar the terminal verbs cleared; see
   "Closing the editor window".
 - **Terminals, read once then on demand**: `listTerminals`, `openTerminal`,
-  `getStartupCommands`, `setStartupCommand`.
+  `getStartupCommands`, `setStartupCommand`, `getQuickCommand`,
+  `setQuickCommand`.
 - **Container processes, polled every 15s**: `containerActivity` — Claude Code
   presence and attached editors, from one `top` each.
 - **The host's checkouts, polled every 30s**: `gitStatus`.
@@ -213,8 +214,9 @@ briefly took a `mode` alongside its ids, and it is gone: not because it was
 unsafe, but because the thing it selected does not exist (see "Attached
 editors"). So: `openInEditor` will not take a host path,
 `openProject` will not take a folder, `openTerminal` will not take a startup
-command — it reads its own stored copy — and `claudeStatus` and `gitStatus`
-drop any id that is not in the last scan. `gitStatus` is the sharpest case of
+command or a quick command — it reads its own stored copies, and the `mode` it
+does take is a closed selector between them (see "The quick command") — and
+`claudeStatus` and `gitStatus` drop any id that is not in the last scan. `gitStatus` is the sharpest case of
 the id rule: what an id resolves to there is a path on the user's disk that the
 main process then opens.
 
@@ -541,6 +543,38 @@ true` versus `bash -ic true`, run in the container, is how the two are told
   (plus container name for compose members), not the container id. A rebuild
   changes the id, and a setting that evaporates on rebuild is worse than none.
   They live in `preferences.json` beside the engine selection and scan roots.
+
+### The quick command
+
+A second button beside Terminal opens a terminal and runs one stored command in
+it (`claude` by default), then hands over the shell. It is the same launch as
+Terminal with one more line in the script, and the differences from the startup
+command are the design:
+
+- **One global command, set on the Preferences screen.** A startup command is
+  per container and runs every time a terminal opens there; the quick command
+  runs only when its own button is clicked. It lives in `preferences.json` as
+  `quickCommand`.
+- **Absent means `claude`; `''` means off.** `parseQuickCommand` keeps the two
+  apart, the distinction `parseProjectRoots` draws. Folding them brings the
+  button back on every launch for somebody who cleared it. With no command the
+  button is not drawn at all, rather than drawn disabled.
+- **The renderer picks a MODE and never names the command.**
+  `openTerminal(id, terminalId, mode)` takes `'shell' | 'quick-command'`,
+  parsed by `parseTerminalLaunchMode`, where anything unrecognised is the plain
+  shell. Which command runs is the main process's own stored copy. This is the
+  `mode` argument `openInEditor` lost, and it is allowed back here because the
+  thing it selects exists.
+- **It runs AFTER the startup command and is not `exec`ed.** The startup
+  command is where the developer said the environment gets prepared. When the
+  program exits, or is not installed in the image, the window falls through to
+  the interactive shell instead of closing on the line that said why.
+- **`runQuickCommand` lives in `useDiscovery`, with its own `quick-command`
+  busy verb**, for the reason `openTerminal` does: one busy set per card.
+- **The label is the program's name** (`quickCommandName`: first word that is
+  not an environment assignment, without its directory) and the tooltip is the
+  whole command. The action bar never wraps, so `--card-min` grew from 350px to
+  420px to hold a fourth button without the primary label giving way.
 
 ### Compose grouping
 
@@ -1169,10 +1203,28 @@ startup failures).
 
 ## Releasing
 
-A `v*` tag runs `.github/workflows/release.yml`: verify, then one build job per
-OS, then a single job that collects all three platforms' installers into one
-**draft** GitHub release. `docs/releasing.md` is the procedure; four invariants
-hold it together:
+Merging a version bump is the release. `.github/workflows/tag-release.yml` runs
+when `package.json` changes on `main`, and if that version has no tag yet it
+creates `v<version>` at the pushed commit and starts
+`.github/workflows/release.yml` on it: verify, then one build job per OS, then
+a single job that collects all three platforms' installers into one **draft**
+GitHub release. A tag pushed by hand still starts `release.yml` directly.
+`docs/releasing.md` is the procedure; six invariants hold it together:
+
+- **The trigger is the file, the decision is the tag.** A dependency bump
+  changes `package.json` and not the version; the tag exists, the run is a
+  green no-op. `scripts/release-tag.mjs` holds the decision and is tested. It
+  refuses an invalid version or `0.0.0` BEFORE creating anything, and treats
+  any answer from GitHub other than 200 or 404 as "could not tell", never as
+  "no such tag".
+- **The release is dispatched, not left to the tag.** A tag created with the
+  workflow's `GITHUB_TOKEN` does not fire `on: push` in another workflow;
+  GitHub suppresses that on purpose. `workflow_dispatch` is the exception, and
+  `gh workflow run release.yml --ref <tag>` gives the run a tag ref, so
+  `github.ref_type`, the cosign certificate identity
+  (`release.yml@refs/tags/v…`) and `--verify-tag` all behave as for a pushed
+  tag. **Do not swap this for a PAT that pushes the tag**: it adds a stored
+  secret to a pipeline whose point is having none.
 
 - **`package.json` is the only version.** electron-builder reads it and nothing
   else, so `scripts/check-release-version.mjs` fails the run unless the tag is
@@ -1276,7 +1328,7 @@ that are not in any file. Four rules that touch code review:
   exception above.
 - **Every workflow declares a top-level `permissions:`**, read-only, with
   writes granted per job. `contents: write` lives only in the job that creates
-  the release.
+  the release and the job in `tag-release.yml` that creates its tag.
 - **`*.property.test.ts` files are fast-check property tests**, sitting beside
   the module they cover. They are not a second copy of the example tests: the
   example test names the attack, the property test finds the case nobody named.
