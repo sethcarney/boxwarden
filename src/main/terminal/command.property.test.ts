@@ -214,7 +214,7 @@ describe('posixQuote', () => {
 describe('containerShellScript', () => {
   /**
    * The workspace folder is the second value in this file that becomes shell
-   * code inside the container, and unlike the startup command the user did not
+   * code inside the container, and unlike the command the user did not
    * write it — it comes from a container label, so it is chosen by whoever
    * created the container. The example test names the attack; this one looks
    * for the path nobody thought to type.
@@ -256,9 +256,9 @@ describe('containerExecArgv', () => {
    * with a broken prompt on Windows and works perfectly everywhere else, which
    * is the failure mode least likely to be caught by the person who wrote it.
    */
-  it('never emits a quote, a newline or a semicolon, whatever the startup command is', () => {
+  it('never emits a quote, a newline or a semicolon, whatever the command is', () => {
     fc.assert(
-      fc.property(fc.string(), fc.string(), (startupCommand, folder) => {
+      fc.property(fc.string(), fc.string(), (command, folder) => {
         const argv = containerExecArgv({
           cli: { kind: 'docker', binaryPath: '/usr/bin/docker' },
           containerId: 'a1b2c3',
@@ -266,7 +266,7 @@ describe('containerExecArgv', () => {
           user: 'vscode',
           script: containerShellScript({
             workspaceFolder: asContainerPath(folder),
-            startupCommand,
+            command,
           }),
         });
 
@@ -279,8 +279,8 @@ describe('containerExecArgv', () => {
 
   it('delivers the script byte for byte however hostile it is', () => {
     fc.assert(
-      fc.property(fc.string(), (startupCommand) => {
-        const script = containerShellScript({ startupCommand });
+      fc.property(fc.string(), (command) => {
+        const script = containerShellScript({ command });
         const argv = containerExecArgv({
           cli: { kind: 'docker', binaryPath: '/usr/bin/docker' },
           containerId: 'a1b2c3',

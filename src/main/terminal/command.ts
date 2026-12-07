@@ -15,7 +15,7 @@ import type {
  * explicit about the threat. Two attacker-influenced strings flow through here:
  *
  *   - The container id, from Docker. Hex in practice, but not validated by us.
- *   - The startup command, authored by the user. Running it inside their own
+ *   - The command, authored by the user. Running it inside their own
  *     container is the entire point of the feature — it is *supposed* to be
  *     shell code, on the container's side of the boundary.
  *
@@ -52,7 +52,7 @@ import type {
  * dash ran bash's profile after all.
  *
  * So the rule this file now keeps, and `command.test.ts` pins over a hostile
- * startup command on every transport:
+ * command on every transport:
  *
  * > **No element of the launch argv may contain a double quote, a newline or a
  * > carriage return.**
@@ -122,7 +122,7 @@ export function escapeForWindowsTerminal(value: string): string {
  *   1. **`cd` to the workspace folder.** `docker exec` starts in the image's
  *      `WorkingDir`, which for most base images is `/` — so a terminal opened
  *      on a workspace lands nowhere near it.
- *   2. **The startup command**, which therefore runs FROM the workspace. It is
+ *   2. **The command**, which therefore runs FROM the workspace. It is
  *      not backgrounded, so a long-running one (`bun run dev`) holds the window
  *      and shows its output, which is the point of designating it.
  *      Interrupting it lands in the interactive shell rather than closing the
@@ -216,7 +216,12 @@ export function containerShellScript(
   options: {
     /** Where to start. Omitted when the container did not say. */
     readonly workspaceFolder?: ContainerPath;
-    readonly startupCommand?: string;
+    /**
+     * One of the user's commands, run before the shell is handed over. It is
+     * not quoted or escaped: it is user-authored shell code meant to run
+     * inside the container.
+     */
+    readonly command?: string;
   } = {},
 ): string {
   // This script is never a command-line argument — `CONTAINER_BOOTSTRAP`
@@ -251,8 +256,11 @@ export function containerShellScript(
     lines.push(`cd ${posixQuoteOne(folder)} 2>/dev/null || printf '%s\\n' ${complaint} >&2`);
   }
 
-  const startup = options.startupCommand?.trim();
-  if (startup !== undefined && startup !== '') lines.push(startup);
+  // NOT `exec`ed: when the program exits (or was never installed in this
+  // image) the window falls through to the shell below rather than closing on
+  // the one line that would have said why.
+  const command = options.command?.trim();
+  if (command !== undefined && command !== '') lines.push(command);
 
   lines.push(handover);
   return lines.join('\n');
@@ -328,11 +336,11 @@ export function decodeShellScript(encoded: string): string {
  *     profile itself is sourced by the SCRIPT rather than by a `-l` here — see
  *     `PROFILE`, and the third face of this bug that made that necessary.
  *   - **The script can be anything at all**, since it is no longer a command
- *     line. That is what makes a user-authored startup command containing
+ *     line. That is what makes a user-authored command containing
  *     quotes, newlines or semicolons a non-event.
  *
  * `(umask 077 && …)` in a subshell so the file is never briefly world-readable
- * — it holds the user's startup command, which is the one thing here that might
+ * — it holds the user's command, which is the one thing here that might
  * carry a secret — and so the umask is restored before the developer's shell
  * inherits it.
  *

@@ -1,0 +1,100 @@
+name: tag-release
+
+# Turns a version bump on main into a release, so nobody pushes a tag by hand.
+#
+#   package.json changes on main
+#     -> is there a tag for that version yet?      (scripts/release-tag.mjs)
+#     -> no: create v<version> at this commit, then start release.yml on it
+#
+# Three things about its shape:
+#
+#   - **The trigger is the file, the decision is the tag.** A dependency bump
+#     changes package.json too. It leaves the version alone, the tag for that
+#     version already exists, and the run ends green having done nothing.
+#
+#   - **The release is DISPATCHED, not left to the tag.** A tag created with
+#     this workflow's GITHUB_TOKEN deliberately does not fire `on: push` in
+#     another workflow: GitHub suppresses events caused by that token so
+#     workflows cannot trigger each other in a loop. `workflow_dispatch` is
+#     the documented exception, and running it with `--ref <tag>` gives
+#     release.yml exactly the ref a pushed tag would have: `github.ref_type`
+#     is `tag`, the cosign certificate names `release.yml@refs/tags/v…`, and
+#     the verification commands in SECURITY.md keep working unchanged.
+#
+#   - **It releases what was merged, and nothing here builds.** The tagged
+#     commit is the pushed one, by SHA. release.yml's own `verify` job still
+#     runs the whole check on it before three platforms build anything.
+#
+# Pushing a tag by hand still works and still starts release.yml directly.
+# docs/releasing.md is the procedure.
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+
+# One at a time, and never cancelled: a run that has created its tag must get
+# to the dispatch, or the tag exists with no release behind it.
+concurrency:
+  group: tag-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    permissions:
+      # Creates the tag.
+      contents: write
+      # Starts release.yml.
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No dependency install: the script uses the runner's own node and
+      # imports nothing outside scripts/.
+      # Listed here, not looked up by the script, so the script never makes a
+      # network request with something it read out of package.json in it. A
+      # failed listing fails the job: "could not look" must not reach the next
+      # step as "no tags".
+      - name: List the existing tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" \
+            --jq '.[].ref' > "$RUNNER_TEMP/release-tags.txt"
+
+      - name: Decide
+        id: plan
+        env:
+          RELEASE_TAGS_FILE: ${{ runner.temp }}/release-tags.txt
+        run: node scripts/release-tag.mjs
+
+      # Through the API rather than `git push`, so no credential is ever
+      # written into .git/config, and at GITHUB_SHA rather than whatever main
+      # points at by now: the tag names the commit this run decided about.
+      - name: Create the tag
+        if: steps.plan.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$TAG" \
+            -f "sha=$GITHUB_SHA" \
+            --silent
+          echo "Created $TAG at $GITHUB_SHA."
+
+      # If this step fails the tag already exists, and a re-run of this job
+      # will skip. Start the release by hand instead: Actions -> release ->
+      # Run workflow -> choose the tag.
+      - name: Start the release
+        if: steps.plan.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

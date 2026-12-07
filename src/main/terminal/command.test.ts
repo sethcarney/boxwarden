@@ -17,7 +17,7 @@ import {
 } from './command.js';
 
 /**
- * The startup command is the adversarial input in this file. It is authored by
+ * The command is the adversarial input in this file. It is authored by
  * the user and is *supposed* to be shell code — inside the container. Every
  * test below is really the same question asked of a different code path: does
  * it stay on the container's side of the boundary?
@@ -108,24 +108,35 @@ describe('containerShellScript', () => {
   });
 
   it('execs rather than nesting, so one Ctrl-D closes the window', () => {
-    expect(containerShellScript({ startupCommand: 'echo hi' })).toMatch(/^exec /m);
+    expect(containerShellScript({ command: 'echo hi' })).toMatch(/^exec /m);
   });
 
-  it('runs the startup command before handing over to the interactive shell', () => {
-    const script = containerShellScript({ startupCommand: 'bun run dev' });
+  it('runs the command before handing over to the interactive shell', () => {
+    const script = containerShellScript({ command: 'bun run dev' });
     const startup = script.indexOf('bun run dev');
     expect(startup).toBeGreaterThanOrEqual(0);
     expect(startup).toBeLessThan(script.indexOf('exec "${BASH:-sh}"'));
   });
 
-  it('does not background the startup command', () => {
+  /**
+   * Not `exec claude`: when the program exits, or is not installed in this
+   * image, the window has to fall through to a shell rather than close on the
+   * one line that said why.
+   */
+  it('does not exec the command, so the window outlives it', () => {
+    const script = containerShellScript({ command: 'claude' });
+    expect(script).not.toContain('exec claude');
+    expect(script.split('\n').slice(-2)).toEqual(['claude', 'exec "${BASH:-sh}" -i']);
+  });
+
+  it('does not background the command', () => {
     // Deliberate: a dev server should hold the window and show its output, and
     // interrupting it should land in a shell rather than close the terminal.
-    expect(containerShellScript({ startupCommand: 'bun run dev' })).not.toContain('&\n');
+    expect(containerShellScript({ command: 'bun run dev' })).not.toContain('&\n');
   });
 
   it('separates with a newline, not a semicolon, so a trailing comment cannot swallow the handover', () => {
-    const lines = containerShellScript({ startupCommand: 'echo hi # note' }).split('\n');
+    const lines = containerShellScript({ command: 'echo hi # note' }).split('\n');
     expect(lines.at(-2)).toBe('echo hi # note');
     expect(lines.at(-1)).toBe('exec "${BASH:-sh}" -i');
   });
@@ -184,29 +195,29 @@ describe('containerShellScript', () => {
     expect(PROFILE).toContain('break');
   });
 
-  /** Before the workspace and before the startup command, which both want the env. */
+  /** Before the workspace and before the command, which both want the env. */
   it('establishes the environment before anything uses it', () => {
     const script = containerShellScript({
       workspaceFolder: asContainerPath('/workspaces/webapp'),
-      startupCommand: 'bun run dev',
+      command: 'bun run dev',
     });
     expect(script.indexOf('/etc/profile')).toBeLessThan(script.indexOf('cd '));
     expect(script.indexOf('cd ')).toBeLessThan(script.indexOf('bun run dev'));
   });
 
   it('treats a blank or whitespace-only command as no command', () => {
-    expect(containerShellScript({ startupCommand: '' })).toBe(containerShellScript());
-    expect(containerShellScript({ startupCommand: '   ' })).toBe(containerShellScript());
+    expect(containerShellScript({ command: '' })).toBe(containerShellScript());
+    expect(containerShellScript({ command: '   ' })).toBe(containerShellScript());
   });
 
   /**
    * `docker exec` starts in the image's WorkingDir, which for most base images
    * is `/`. A terminal opened on a workspace has to land IN the workspace.
    */
-  it('enters the workspace folder before the startup command runs', () => {
+  it('enters the workspace folder before the command runs', () => {
     const script = containerShellScript({
       workspaceFolder: asContainerPath('/workspaces/webapp'),
-      startupCommand: 'bun run dev',
+      command: 'bun run dev',
     });
 
     expect(script).toContain(`cd '/workspaces/webapp'`);
@@ -436,8 +447,8 @@ describe('containerExecArgv', () => {
     ]);
   });
 
-  it('keeps a hostile startup command in exactly one argv element', () => {
-    const script = containerShellScript({ startupCommand: HOSTILE });
+  it('keeps a hostile command in exactly one argv element', () => {
+    const script = containerShellScript({ command: HOSTILE });
     const argv = containerExecArgv({ cli, containerId: CONTAINER_ID, script });
 
     // Not split, not escaped, not interpreted: one element, and it decodes back
@@ -462,14 +473,14 @@ describe('containerExecArgv', () => {
  * damaged, two layers away from where anyone was looking.
  *
  * So the rule is checked over the whole argv, on every transport, with a
- * hostile startup command in it. A double quote or a newline anywhere in here
+ * hostile command in it. A double quote or a newline anywhere in here
  * is a terminal that opens at `/` with a broken prompt on somebody's Windows
  * machine, and nowhere else.
  */
 describe('the launch argv survives every Windows quoting layer', () => {
   const script = containerShellScript({
     workspaceFolder: asContainerPath(`/workspaces/it's a "folder"`),
-    startupCommand: HOSTILE,
+    command: HOSTILE,
   });
 
   const transports = {
@@ -538,7 +549,7 @@ describe('encodeShellScript', () => {
   it('emits nothing outside the base64 alphabet, on one line', () => {
     // The whole point: no quote, no space, no newline, no semicolon, so there
     // is nothing left for any host-side parser to interpret.
-    expect(encodeShellScript(containerShellScript({ startupCommand: HOSTILE }))).toMatch(
+    expect(encodeShellScript(containerShellScript({ command: HOSTILE }))).toMatch(
       /^[A-Za-z0-9+/]+={0,2}$/,
     );
   });
@@ -612,12 +623,12 @@ describe('CONTAINER_BOOTSTRAP', () => {
 
   /**
    * The script rides as the operand that POSIX turns into `$0`, so it stays
-   * its own argv element. That is what keeps a user-authored startup command
+   * its own argv element. That is what keeps a user-authored command
    * from needing a second layer of quoting — the layer most likely to be got
    * wrong.
    */
   it('passes the script as its own argument rather than interpolating it', () => {
-    const script = containerShellScript({ startupCommand: HOSTILE });
+    const script = containerShellScript({ command: HOSTILE });
     const argv = containerExecArgv({ cli, containerId: CONTAINER_ID, script });
 
     expect(decodeShellScript(argv.at(-1) ?? '')).toBe(script);
@@ -713,8 +724,8 @@ describe('terminalLaunch', () => {
     );
   });
 
-  it('keeps a hostile startup command inside the AppleScript literal', () => {
-    const script = containerShellScript({ startupCommand: HOSTILE });
+  it('keeps a hostile command inside the AppleScript literal', () => {
+    const script = containerShellScript({ command: HOSTILE });
     const launch = terminalLaunch(
       target({
         invocation: { kind: 'applescript', application: 'Terminal', dialect: 'terminal-app' },

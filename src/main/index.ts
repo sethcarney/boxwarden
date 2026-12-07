@@ -8,7 +8,6 @@ import {
   canSelfUpdate,
   detectInstallKind,
   resolveProjectRoots,
-  withStartupCommand,
 } from '../models/index.js';
 import { registerIpcHandlers } from './ipc.js';
 import type { DockerBackend } from './docker/backend.js';
@@ -394,12 +393,9 @@ void app.whenReady().then(async () => {
       persist({ ...preferences, engineSelection });
     },
     terminals: {
-      startupCommands: () => preferences.startupCommands,
-      setStartupCommand: (key, command) => {
-        persist({
-          ...preferences,
-          startupCommands: withStartupCommand(preferences.startupCommands, key, command),
-        });
+      commands: () => preferences.commands,
+      setCommands: (commands) => {
+        persist({ ...preferences, commands });
       },
     },
     git: {

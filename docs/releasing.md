@@ -3,15 +3,21 @@
 How a commit becomes something a person can download and install on macOS,
 Linux, or Windows.
 
-The short version: **bump the version, push a tag, edit the draft, publish.**
-Everything between the tag and the draft is
-[`.github/workflows/release.yml`](../.github/workflows/release.yml).
+The short version: **bump the version, merge it, edit the draft, publish.**
+Nobody pushes a tag. A version bump landing on `main` is tagged by
+[`.github/workflows/tag-release.yml`](../.github/workflows/tag-release.yml),
+which then starts
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) on that
+tag.
 
 ```
-  package.json version   ─┐
-  git tag v<version>     ─┴─►  verify  ─►  build ×3 (mac/linux/win)  ─►  draft release
-                                                                            │
-                                                                    you read it and publish
+  package.json version changes on main
+        │
+   tag-release:  no tag for it yet?  ─►  create v<version>  ─►  start release on the tag
+                                                                   │
+        verify  ─►  build ×3 (mac/linux/win)  ─►  draft release  ◄─┘
+                                                      │
+                                              you read it and publish
 ```
 
 ---
@@ -35,7 +41,7 @@ earned.
 
 ```bash
 # edit "version" in package.json, then:
-bun run check:release-version     # sanity-check the number before tagging
+bun run check:release-version     # sanity-check the number before it is merged
 git commit -am "Release v0.1.0"
 ```
 
@@ -45,17 +51,43 @@ and in every bug report. The tag is just a name pointing at the commit that
 produced it. `bun.lock` does not record the root version, so bumping it does
 not touch the lockfile.
 
-### 3. Tag and push
+### 3. Merge it
 
-```bash
-git tag v0.1.0
-git push origin main
-git push origin v0.1.0
-```
+Get that commit onto `main`, by pull request like any other change. That is the
+whole step.
 
-Push the commit before the tag. A tag that arrives first builds a commit the
-default branch does not have yet, and the release then documents itself with a
-diff nobody can see.
+`tag-release.yml` runs on every push to `main` that touches `package.json`, and
+asks one question: **is there a tag for this version yet?**
+
+- **No.** It creates `v<version>` at the merged commit and starts `release.yml`
+  on that tag.
+- **Yes.** `package.json` changed for some other reason, a dependency bump most
+  often, and the run ends green having done nothing.
+
+That is why the trigger can be the file rather than a diff of the version
+field: comparing against "the previous commit" is something a squash, a revert
+and a force-push each get wrong differently, while "does the tag exist" has one
+answer. The decision is `scripts/release-tag.mjs`, which is tested, and it
+judges the version with the same checks `verify` runs, before a tag exists. An
+invalid version or `0.0.0` fails the run with nothing created.
+
+Two things about how it starts the release, because both look like mistakes:
+
+- **It dispatches `release.yml` instead of relying on the tag.** A tag created
+  with a workflow's own `GITHUB_TOKEN` does not trigger `on: push` in another
+  workflow. GitHub suppresses that deliberately, so workflows cannot set each
+  other off in a loop. `workflow_dispatch` is the documented exception. Run on
+  the tag, it gives `release.yml` the same ref a pushed tag would: the
+  signatures still name `release.yml@refs/tags/v…`, and the commands in
+  SECURITY.md verify them unchanged.
+- **It uses no stored secret.** A personal access token that pushed the tag
+  would fire `on: push` and save the dispatch, at the price of a long-lived
+  credential with write access in a pipeline that otherwise has none.
+
+**Pushing a tag by hand still works** (`git tag v0.1.0 && git push origin
+v0.1.0`) and starts `release.yml` directly. If you do, push the commit first:
+a tag that arrives before its commit is on `main` documents itself with a diff
+nobody can see.
 
 ### 4. Wait for the workflow
 
@@ -176,9 +208,13 @@ download for most current Macs and the one nobody has opened.
 
 ## Dry-running the pipeline
 
-Run the workflow by hand from the Actions tab (**release** → _Run workflow_).
-It builds all three platforms and uploads the artefacts, and creates **no**
-release — the `publish` job is gated on the ref being a tag.
+Run the workflow by hand from the Actions tab (**release** → _Run workflow_)
+**on a branch**. It builds all three platforms and uploads the artefacts, and
+creates **no** release — the `publish` job is gated on the ref being a tag.
+
+The same button with a **tag** chosen is not a dry run: it is the real release
+for that tag, which is how `tag-release.yml` starts one and how you restart one
+that failed.
 
 Use it for two things:
 
@@ -203,8 +239,9 @@ reject the placeholder `0.0.0` and to demand a tag that matches — neither of
 which is true on an ordinary branch, and both of which would then fail every
 PR. It runs where it means something: once, in `verify`, on the tag.
 
-It is still worth running by hand at step 2, before you create a tag you cannot
-move.
+It is still worth running by hand at step 2. `tag-release.yml` applies the same
+checks before it creates anything, so a bad version can no longer become a tag,
+but finding out before the merge is cheaper than after it.
 
 ---
 
@@ -245,14 +282,17 @@ All three are tracked in
 
 ## If something goes wrong
 
-| Symptom                                                    | What happened                                                                                                                                                 |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verify` fails on `tag matches package.json`               | The tag and the version disagree. Delete the tag (`git tag -d`, `git push --delete origin <tag>`), fix `package.json`, commit, re-tag. Nothing was published. |
-| `verify` fails on `bun run check`                          | The tagged commit does not pass the ordinary gate. Fix it on `main` first — the tag has to move to the fixed commit.                                          |
-| One platform's `build` fails                               | The other two still finished. Fix, then re-run — but delete the draft first, or re-running creates artefacts for a release that already exists.               |
-| `publish` fails on `--verify-tag`                          | The tag is not on the remote any more. Nothing partial was created.                                                                                           |
-| The draft has only some platforms attached                 | A `build` job failed after `publish` had started, or you re-ran a subset. Delete the draft and re-run the whole workflow rather than patching it up.          |
-| A release went out with the wrong version in the filenames | Publish a corrected one. Do not retag: a tag people may already have fetched is not yours to move.                                                            |
+| Symptom                                                     | What happened                                                                                                                                                                                                                       |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A version bump merged and no release started                | Look at the `tag-release` run for that commit. "Nothing to release" means the tag already existed. A failure in _Decide_ means the version is invalid or GitHub could not be asked; nothing was created, so fix it and merge again. |
+| `tag-release` created the tag and failed to start a release | The tag exists with nothing behind it, and re-running `tag-release` will skip. Start it by hand: **release** → _Run workflow_ → choose the tag.                                                                                     |
+| `tag-release` cannot create the tag (403 or 422)            | A tag ruleset or tag protection is refusing the workflow's token. Allow GitHub Actions to create `v*` tags, or push that one tag by hand.                                                                                           |
+| `verify` fails on `tag matches package.json`                | Only possible for a tag pushed by hand. Delete the tag (`git tag -d`, `git push --delete origin <tag>`), fix `package.json`, commit, re-tag. Nothing was published.                                                                 |
+| `verify` fails on `bun run check`                           | The tagged commit does not pass the ordinary gate. Fix it on `main` first — the tag has to move to the fixed commit.                                                                                                                |
+| One platform's `build` fails                                | The other two still finished. Fix, then re-run — but delete the draft first, or re-running creates artefacts for a release that already exists.                                                                                     |
+| `publish` fails on `--verify-tag`                           | The tag is not on the remote any more. Nothing partial was created.                                                                                                                                                                 |
+| The draft has only some platforms attached                  | A `build` job failed after `publish` had started, or you re-ran a subset. Delete the draft and re-run the whole workflow rather than patching it up.                                                                                |
+| A release went out with the wrong version in the filenames  | Publish a corrected one. Do not retag: a tag people may already have fetched is not yours to move.                                                                                                                                  |
 
 Re-running a release is safe up to the point where the draft is published,
 because a draft is not visible and its assets are not addressable. After that,

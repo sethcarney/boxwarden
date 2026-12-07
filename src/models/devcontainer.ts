@@ -145,8 +145,8 @@ export interface DevContainer {
  *
  * The id is the wrong key for anything the user typed: rebuilding a dev
  * container — the single most common thing to do to one — destroys and
- * recreates it under a new id, and a startup command that evaporates on
- * rebuild is worse than no startup command at all. The host folder survives
+ * recreates it under a new id, and a command that evaporates on
+ * rebuild is worse than no command at all. The host folder survives
  * that, because it is what the container was built FROM.
  *
  * The folder alone is not enough for compose, where every service in a project

@@ -54,9 +54,11 @@ your machine, reattaches your editor to them, and opens a shell inside them.
   removes the container and builds it fresh from its config — with a copyable
   `devcontainer up` beside both for when you want the output in your own
   terminal.
-- Remembers a **startup command** per container, run inside it before the
-  interactive shell each time you open a terminal. Stored against the host
-  folder, so it survives a rebuild.
+- **Command buttons** on each card: open a terminal already running something,
+  then land in the shell. Add them for every container or for just one, pick an
+  icon, and start from one-click presets for Claude Code, Codex, Gemini CLI and
+  Copilot CLI. Nothing is added for you. A container's own commands are stored
+  against the host folder, so they survive a rebuild.
 - **Finds the ones you have not built yet.** A container only exists after
   someone builds it, so a machine full of freshly cloned repos looks empty.
   boxwarden also scans your folders for `devcontainer.json`, lists the projects

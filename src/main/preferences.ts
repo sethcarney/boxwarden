@@ -1,13 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { mkdir } from 'node:fs/promises';
-import type { EngineSelection, UpdatePreferences } from '../models/index.js';
+import type { EngineSelection, TerminalCommands, UpdatePreferences } from '../models/index.js';
 import {
   ALL_ENGINES,
   DEFAULT_UPDATE_PREFERENCES,
   parseEngineSelection,
   parseProjectRoots,
-  parseStartupCommands,
+  NO_COMMANDS,
+  parseTerminalCommands,
   parseUpdatePreferences,
 } from '../models/index.js';
 
@@ -35,19 +37,8 @@ export interface Preferences {
    * rather than assigning undefined.
    */
   readonly projectRoots?: readonly string[];
-  /**
-   * Startup commands by `containerSettingsKey` — the command run inside a
-   * container before the interactive shell each time a terminal opens.
-   *
-   * Here rather than in a file of its own because this one already exists,
-   * already has the load/persist plumbing, and is already read before the
-   * window opens. A second settings file would be a second thing to keep
-   * consistent for no benefit.
-   *
-   * Not optional: an empty map and an absent one mean the same thing, unlike
-   * `projectRoots` where the difference is load-bearing.
-   */
-  readonly startupCommands: Readonly<Record<string, string>>;
+  /** The commands a card can launch a terminal into: global, and per container. */
+  readonly commands: TerminalCommands;
   /**
    * Whether to look for a new release, when that last happened, and which
    * version the user has already waved away.
@@ -63,7 +54,7 @@ export interface Preferences {
 
 export const DEFAULT_PREFERENCES: Preferences = {
   engineSelection: ALL_ENGINES,
-  startupCommands: {},
+  commands: NO_COMMANDS,
   updates: DEFAULT_UPDATE_PREFERENCES,
 };
 
@@ -84,7 +75,7 @@ export async function loadPreferences(path: string): Promise<Preferences> {
     const projectRoots = parseProjectRoots(record['projectRoots']);
     return {
       engineSelection: parseEngineSelection(record['engineSelection']),
-      startupCommands: parseStartupCommands(record['startupCommands']),
+      commands: parseTerminalCommands(record['commands'], randomUUID),
       updates: parseUpdatePreferences(record['updates']),
       ...(projectRoots === undefined ? {} : { projectRoots }),
     };
@@ -97,8 +88,8 @@ export async function loadPreferences(path: string): Promise<Preferences> {
  * Best-effort. A preferences file that cannot be written is logged and
  * otherwise ignored: the selection still applies for this run, held in memory
  * by the backend, so failing the user's click over it would turn a cosmetic
- * problem into a functional one. The same reasoning covers a startup command —
- * it still runs in every terminal opened this session; what is lost is the
+ * problem into a functional one. The same reasoning covers a command:
+ * its button still works this session; what is lost is the
  * memory of it, on a machine that has bigger problems than that.
  */
 export async function savePreferences(path: string, preferences: Preferences): Promise<void> {

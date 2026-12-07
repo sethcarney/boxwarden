@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import type {
   BranchListing,
@@ -14,6 +15,7 @@ import type {
   ProjectId,
   ProjectRoot,
   ProjectScan,
+  TerminalCommands,
   UpdateStatus,
 } from '../models/index.js';
 import {
@@ -22,7 +24,11 @@ import {
   containerSettingsKey,
   containersMissingAgentSocket,
   enginesFrom,
+  NO_COMMANDS,
+  findCommand,
   hostPlatform,
+  parseCommandList,
+  withContainerCommands,
   parseEngineSelection,
   planWindowClose,
   readableHostFolder,
@@ -37,6 +43,7 @@ import type {
   GitStatusMap,
   OpenInEditorResult,
   OpenTerminalResult,
+  CommandsResult,
   ProjectRootsResult,
   TerminalOption,
 } from '../shared/ipc.js';
@@ -90,7 +97,7 @@ export interface IpcContext {
   /** Everything the project scan needs from outside this module. */
   readonly projects: ProjectsContext;
 
-  /** Where the per-container startup commands are read from and written to. */
+  /** Where the commands are read from and written to. */
   readonly terminals: TerminalsContext;
 
   /** How a workspace folder's checkout is read. A seam so the fixtures can fake it. */
@@ -119,14 +126,14 @@ export interface IpcContext {
 }
 
 /**
- * The startup commands, reached through a seam for the same reason the project
+ * The commands, reached through a seam for the same reason the project
  * roots are: this module knows nothing about where preferences live on disk,
  * and index.ts owns that along with the window and the trusted sender.
  */
 export interface TerminalsContext {
-  startupCommands(): Readonly<Record<string, string>>;
-  /** `key` is a `containerSettingsKey` derived here, never a renderer-supplied string. */
-  setStartupCommand(key: string, command: string): void;
+  /** The stored commands: the global list, and each container's own. */
+  commands(): TerminalCommands;
+  setCommands(commands: TerminalCommands): void;
 }
 
 /** What `workingTree` answers with — the two counts the chip can show. */
@@ -733,7 +740,7 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   handle<OpenTerminalResult>(
     IPC.openTerminal,
-    async (rawId, rawTerminalId) => {
+    async (rawId, rawTerminalId, rawCommandId) => {
       const container = known.get(rawId as ContainerId);
       if (container === undefined) {
         return {
@@ -781,22 +788,36 @@ export function registerIpcHandlers(context: IpcContext): void {
         };
       }
 
-      // The main process reads its OWN copy of the startup command, keyed off
-      // its own copy of the container, and its own copy of the workspace
-      // folder. The renderer never gets to say what runs, or where.
-      const startupCommand = context.terminals.startupCommands()[containerSettingsKey(container)];
+      // An ID, resolved against the main process's own lists: this container's
+      // and then the global one. One that is in neither is refused rather than
+      // quietly opening a plain shell, which would look like the command ran
+      // and did nothing. It happens honestly, when a command is deleted while
+      // its button is still on screen.
+      const settingsKey = containerSettingsKey(container);
+      const requested =
+        rawCommandId === undefined || rawCommandId === null
+          ? undefined
+          : findCommand(context.terminals.commands(), settingsKey, rawCommandId);
+      if (rawCommandId !== undefined && rawCommandId !== null && requested === undefined) {
+        return {
+          ok: false,
+          code: 'launch-failed',
+          message: 'That command no longer exists. Refresh and try again.',
+        };
+      }
+
       const script = containerShellScript({
         // exactOptionalPropertyTypes: an absent value is an absent key.
         ...(container.workspaceFolder === undefined
           ? {}
           : { workspaceFolder: container.workspaceFolder }),
-        ...(startupCommand === undefined ? {} : { startupCommand }),
+        ...(requested === undefined ? {} : { command: requested.command }),
       });
       const exec = containerExecArgv({
         cli,
         containerId: container.id,
         ...(transport === undefined ? {} : { transport }),
-        // The main process's own copy again, like the startup command and the
+        // The main process's own copy again, like the command and the
         // workspace folder: the renderer never says who to become.
         ...(container.remoteUser === undefined ? {} : { user: container.remoteUser }),
         script,
@@ -840,15 +861,34 @@ export function registerIpcHandlers(context: IpcContext): void {
     (message) => ({ ok: false, code: 'launch-failed', message }),
   );
 
-  handle<Readonly<Record<string, string>>>(
-    IPC.getStartupCommands,
-    () => Promise.resolve(context.terminals.startupCommands()),
-    () => ({}),
+  handle<TerminalCommands>(
+    IPC.getCommands,
+    () => Promise.resolve(context.terminals.commands()),
+    () => NO_COMMANDS,
   );
 
-  handle<ActionResult>(
-    IPC.setStartupCommand,
-    (rawId, rawCommand) => {
+  // Both setters take the whole list and PARSE it: the renderer's drafts are
+  // as untrusted as a hand-edited preferences file and go through the same
+  // function. The command text is user-authored shell code, stored as typed
+  // apart from the trim and the cap. It is not escaped: it is MEANT to be
+  // shell, and it only ever runs inside a container, from a script that
+  // reaches it base64-encoded.
+  handle<CommandsResult>(
+    IPC.setGlobalCommands,
+    (rawCommands) => {
+      const current = context.terminals.commands();
+      context.terminals.setCommands({
+        global: parseCommandList(rawCommands, randomUUID),
+        byContainer: current.byContainer,
+      });
+      return Promise.resolve({ ok: true, commands: context.terminals.commands() });
+    },
+    (message) => ({ ok: false, message }),
+  );
+
+  handle<CommandsResult>(
+    IPC.setContainerCommands,
+    (rawId, rawCommands) => {
       const container = known.get(rawId as ContainerId);
       if (container === undefined) {
         return Promise.resolve({
@@ -857,13 +897,16 @@ export function registerIpcHandlers(context: IpcContext): void {
         });
       }
       // The KEY comes from the main process's own copy of the container; only
-      // the command text crosses the bridge. A renderer cannot write a startup
-      // command against a folder it invented.
-      context.terminals.setStartupCommand(
-        containerSettingsKey(container),
-        typeof rawCommand === 'string' ? rawCommand : '',
+      // the list crosses the bridge. A renderer cannot file commands against
+      // a folder it invented.
+      context.terminals.setCommands(
+        withContainerCommands(
+          context.terminals.commands(),
+          containerSettingsKey(container),
+          parseCommandList(rawCommands, randomUUID),
+        ),
       );
-      return Promise.resolve({ ok: true });
+      return Promise.resolve({ ok: true, commands: context.terminals.commands() });
     },
     (message) => ({ ok: false, message }),
   );

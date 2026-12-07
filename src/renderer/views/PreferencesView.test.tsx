@@ -12,6 +12,7 @@ function renderPreferences(overrides: Partial<ComponentProps<typeof PreferencesV
     onChangeView: vi.fn(),
     onChooseEditor: vi.fn(),
     onChooseTerminal: vi.fn(),
+    onChangeGlobalCommands: vi.fn(),
   };
   render(
     <PreferencesView
@@ -24,6 +25,7 @@ function renderPreferences(overrides: Partial<ComponentProps<typeof PreferencesV
       terminals={[{ id: 'gnome-terminal', displayName: 'GNOME Terminal', available: true }]}
       terminalId="gnome-terminal"
       showTerminalPicker
+      globalCommands={[]}
       {...handlers}
       {...overrides}
     />,
@@ -76,5 +78,21 @@ describe('PreferencesView', () => {
   it('leaves the terminal picker out when there is nothing to choose between', () => {
     renderPreferences({ showTerminalPicker: false });
     expect(screen.queryByRole('combobox', { name: 'Terminal' })).toBeNull();
+  });
+
+  it('lists the global commands', () => {
+    renderPreferences({
+      globalCommands: [{ id: 'g1', label: 'Claude Code', command: 'claude', icon: 'claude' }],
+    });
+    expect(screen.getByRole('button', { name: 'Edit Claude Code' })).toBeDefined();
+  });
+
+  /** A preset is one click, and what goes back is the whole next list. */
+  it('adds a preset to the global list in one click', async () => {
+    const { onChangeGlobalCommands } = renderPreferences();
+    await userEvent.click(screen.getByRole('button', { name: 'Claude Code' }));
+    expect(onChangeGlobalCommands).toHaveBeenCalledWith([
+      { label: 'Claude Code', command: 'claude', icon: 'claude' },
+    ]);
   });
 });

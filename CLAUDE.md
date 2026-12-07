@@ -37,7 +37,7 @@ bun run dist:mac / dist:linux / dist:win
 bun run icons:generate          # regenerate resources/icons/ from resources/icon.png (needs ImageMagick)
 bun run check:icons             # the Linux icon set is complete and current — part of `check`
 
-bun run check:release-version   # tag vs package.json — run before tagging, not part of `check`
+bun run check:release-version   # tag vs package.json — run before merging a version bump, not part of `check`
 
 bun run devcontainer:open   # devcontainer up, then attach an editor to it (scripts/devcontainer-open.mjs)
 ```
@@ -114,7 +114,7 @@ genuinely differ:
 | `useDiscovery`    | snapshot, busy set, lifecycle verbs (start/stop/kill/rebuild), open/terminal, engine choice | polled every 5s            |
 | `useProjects`     | scan, roots, unbuilt/built partition                                                        | on open, on ask            |
 | `useEditors`      | installed editors, the chosen one                                                           | read once                  |
-| `useTerminals`    | installed emulators, the chosen one, startup commands                                       | read once                  |
+| `useTerminals`    | installed emulators, the chosen one, the command lists                                      | read once                  |
 | `useNotices`      | the message bar and the copyable fallback                                                   | event-driven               |
 | `useClaudeStatus` | Claude Code presence per container                                                          | polled every 15s           |
 | `useGitStatus`    | the branch each workspace folder is on                                                      | polled every 30s           |
@@ -135,7 +135,7 @@ Four conventions hold this together:
   terminal sit in `useDiscovery` because they share the busy set — the poll, the
   busy set and the lifecycle verbs are one state machine, and splitting them
   lets a stop land on top of a refresh and get overwritten with pre-stop state.
-  `useTerminals` owns the emulator list and the startup commands but NOT
+  `useTerminals` owns the emulator list and the command lists but NOT
   `openTerminal`, for exactly that reason: two busy sets would let one re-enable
   a button the other still considers busy. The busy set holds `{id, verb}`
   CLAIMS, compared by identity when released, because two actions can
@@ -153,7 +153,7 @@ Four conventions hold this together:
   is an arm of `UpdateStatus` instead, so it renders where the answer would
   have.
 
-**The IPC surface is twenty-eight narrow verbs**, see `src/shared/ipc.ts`, all
+**The IPC surface is twenty-nine narrow verbs**, see `src/shared/ipc.ts`, all
 declared as a `BoxwardenApi` interface consumed by the renderer without
 importing Electron. They fall into three groups by cadence:
 
@@ -176,7 +176,7 @@ importing Electron. They fall into three groups by cadence:
   process no other verb can, which is the bar the terminal verbs cleared; see
   "Closing the editor window".
 - **Terminals, read once then on demand**: `listTerminals`, `openTerminal`,
-  `getStartupCommands`, `setStartupCommand`.
+  `getCommands`, `setGlobalCommands`, `setContainerCommands`.
 - **Container processes, polled every 15s**: `containerActivity` — Claude Code
   presence and attached editors, from one `top` each.
 - **The host's checkouts, polled every 30s**: `gitStatus`.
@@ -206,15 +206,15 @@ release check" below for what was wrong with it and what replaced it. Lifecycle 
 error crosses IPC as an opaque string with the real message buried.
 
 Every verb that acts on a container or a project takes an **ID**, and — apart
-from `updateStatus(force)` and `switchBranch`'s branch name, both discussed
-below — nothing else. The main process resolves the id against its own copy
+from `updateStatus(force)`, `switchBranch`'s branch name and the command lists
+the two command setters carry, all discussed below — nothing else. The main process resolves the id against its own copy
 from the last scan and never acts on renderer-supplied data. `openInEditor`
 briefly took a `mode` alongside its ids, and it is gone: not because it was
 unsafe, but because the thing it selected does not exist (see "Attached
 editors"). So: `openInEditor` will not take a host path,
-`openProject` will not take a folder, `openTerminal` will not take a startup
-command — it reads its own stored copy — and `claudeStatus` and `gitStatus`
-drop any id that is not in the last scan. `gitStatus` is the sharpest case of
+`openProject` will not take a folder, `openTerminal` will not take a command's
+text, only the id of one the main process already holds (see "Commands"), and
+`claudeStatus` and `gitStatus` drop any id that is not in the last scan. `gitStatus` is the sharpest case of
 the id rule: what an id resolves to there is a path on the user's disk that the
 main process then opens.
 
@@ -520,7 +520,7 @@ true` versus `bash -ic true`, run in the container, is how the two are told
   taking the first would let a feature's `root` beat the developer's own config.
 - **The shell starts in the workspace folder.** `docker exec` starts in the
   image's `WorkingDir`, which is usually `/`, so the script `cd`s to
-  `workspaceFolder` first and the startup command therefore runs from there.
+  `workspaceFolder` first and a command therefore runs from there.
   It is a `cd` and NOT `docker exec -w` on purpose: `workspaceFolder`'s third
   source is the `/workspaces/<basename>` convention, i.e. a guess, and a `-w`
   at a path that does not exist makes the daemon refuse the exec — most
@@ -533,14 +533,65 @@ true` versus `bash -ic true`, run in the container, is how the two are told
   needs `create window with default profile command`, not `do script`.
 - **The quoting is the security boundary.** `posixQuote` and
   `appleScriptString` are pure, wrap rather than escape a denylist, and are
-  tested against a deliberately hostile startup command. `spawn` is never given
-  `shell: true` — the startup command is user-authored shell code meant to run
+  tested against a deliberately hostile command. `spawn` is never given
+  `shell: true` — a command is user-authored shell code meant to run
   _inside_ the container. The workspace folder goes through the same quoting for
   a different reason: the user did not write it, a container label did.
-- **Startup commands are keyed by `containerSettingsKey`**, i.e. the host folder
-  (plus container name for compose members), not the container id. A rebuild
-  changes the id, and a setting that evaporates on rebuild is worse than none.
-  They live in `preferences.json` beside the engine selection and scan roots.
+
+### Commands
+
+A card can carry buttons that each open a terminal and run one stored command
+in it, then hand over the shell. It is the same launch as Terminal with one
+more line in the script. `src/models/terminal.ts` holds the model and its
+parsing, `useTerminals` the lists, `useCommandDraft` the add/edit form,
+`components/CommandEditor.tsx` the editor, and `commandButtons` in
+`presenters.ts` what a card draws.
+
+- **Two scopes, and nothing by default.** A GLOBAL command is on every
+  container and is edited on the Preferences screen; a CONTAINER command is on
+  one card and is edited from that card's `+` popover. Both are lists, so a
+  container can have several. `COMMAND_PRESETS` (Claude Code, Codex, Gemini
+  CLI, Copilot CLI) are one-click offers in the editor and are never added for
+  the user. There was a single global command defaulting to `claude` and it was
+  replaced: a default is a decision made for somebody.
+- **There is no Startup field any more.** A per-container command that ran on
+  every terminal open was the same thing as a container command with a button,
+  minus the choice of when to run it. `startupCommands` in `preferences.json`
+  is no longer read, and it was not migrated: nothing had shipped with it.
+- **The renderer names a command by ID and never by its text.**
+  `openTerminal(id, terminalId, commandId?)`: no id is the plain shell, and an
+  id is resolved by `findCommand` against the main process's own stored lists,
+  the container's own first and then the global ones. An id from another
+  container's list finds nothing, and an unknown id is refused with a message
+  rather than falling back to a bare shell.
+- **A change sends the WHOLE next list for one scope**, and the main process
+  parses it (`parseCommandList`) as it would a hand-edited file: commands
+  normalised, labels defaulted to the program's name, icons checked against
+  `COMMAND_ICONS`, and any missing, malformed or repeated id replaced.
+  `setContainerCommands` takes a container id and derives the key itself.
+- **State is the main process's answer, never the list that was sent.** A new
+  command has no id until the main process assigns one, and a button with no
+  id cannot run, so `useTerminals` applies nothing optimistically.
+- **Container commands are keyed by `containerSettingsKey`**, i.e. the host
+  folder (plus container name for compose members), not the container id. A
+  rebuild changes the id, and a setting that evaporates on rebuild is worse
+  than none. They live in `preferences.json` under `commands`.
+- **A command is not `exec`ed.** When the program exits, or is not installed
+  in the image, the window falls through to the interactive shell instead of
+  closing on the line that said why.
+- **`runCommand` lives in `useDiscovery`, with its own `command` busy verb**,
+  for the reason `openTerminal` does: one busy set per card.
+- **The buttons have a row of their own** (`.card-commands`), above the action
+  bar, and that row wraps. The action bar still never does, which is why the
+  commands are not in it: any number of them would push the menu button off.
+- **Global commands carry a small globe**, on the card and in the Preferences
+  list, and say so in the tooltip. The tooltip is always the whole command.
+- **Icons are a closed set of ids** (`COMMAND_ICONS`), so the preferences file
+  names an icon and never holds one. `CommandGlyph.tsx` is a
+  `Record<CommandIconId, …>`, so an id without a mark is a compile error.
+- **`useCommandDraft` is one form per editor, not a text box per command.**
+  Always-live inputs would save a half-typed command onto every card. It is
+  not composed into `useAppViewModel`: one instance lives with each editor.
 
 ### Compose grouping
 
@@ -1169,10 +1220,30 @@ startup failures).
 
 ## Releasing
 
-A `v*` tag runs `.github/workflows/release.yml`: verify, then one build job per
-OS, then a single job that collects all three platforms' installers into one
-**draft** GitHub release. `docs/releasing.md` is the procedure; four invariants
-hold it together:
+Merging a version bump is the release. `.github/workflows/tag-release.yml` runs
+when `package.json` changes on `main`, and if that version has no tag yet it
+creates `v<version>` at the pushed commit and starts
+`.github/workflows/release.yml` on it: verify, then one build job per OS, then
+a single job that collects all three platforms' installers into one **draft**
+GitHub release. A tag pushed by hand still starts `release.yml` directly.
+`docs/releasing.md` is the procedure; six invariants hold it together:
+
+- **The trigger is the file, the decision is the tag.** A dependency bump
+  changes `package.json` and not the version; the tag exists, the run is a
+  green no-op. `scripts/release-tag.mjs` holds the decision and is tested. It
+  refuses an invalid version or `0.0.0` BEFORE creating anything. It makes no
+  network request: the workflow lists the existing tags with `gh api` and the
+  script compares against that list, so nothing read from `package.json` is
+  ever sent anywhere. A listing that failed fails the job, never reads as
+  "no such tag".
+- **The release is dispatched, not left to the tag.** A tag created with the
+  workflow's `GITHUB_TOKEN` does not fire `on: push` in another workflow;
+  GitHub suppresses that on purpose. `workflow_dispatch` is the exception, and
+  `gh workflow run release.yml --ref <tag>` gives the run a tag ref, so
+  `github.ref_type`, the cosign certificate identity
+  (`release.yml@refs/tags/v…`) and `--verify-tag` all behave as for a pushed
+  tag. **Do not swap this for a PAT that pushes the tag**: it adds a stored
+  secret to a pipeline whose point is having none.
 
 - **`package.json` is the only version.** electron-builder reads it and nothing
   else, so `scripts/check-release-version.mjs` fails the run unless the tag is
@@ -1276,7 +1347,7 @@ that are not in any file. Four rules that touch code review:
   exception above.
 - **Every workflow declares a top-level `permissions:`**, read-only, with
   writes granted per job. `contents: write` lives only in the job that creates
-  the release.
+  the release and the job in `tag-release.yml` that creates its tag.
 - **`*.property.test.ts` files are fast-check property tests**, sitting beside
   the module they cover. They are not a second copy of the example tests: the
   example test names the attack, the property test finds the case nobody named.

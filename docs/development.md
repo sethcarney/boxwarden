@@ -315,7 +315,7 @@ display and runs anywhere.
 
 `src/main/terminal/command.test.ts` is worth reading before touching anything
 it covers. The quoting functions are the only thing standing between a
-user-authored startup command and the host shell, so the tests feed them a
+user-authored command and the host shell, so the tests feed them a
 deliberately hostile command and assert on containment rather than on output
 formatting.
 
@@ -369,7 +369,7 @@ screenshot capture. Three gotchas if you repeat it:
   screenshot. `BrowserWindow.getAllWindows()[0].webContents.executeJavaScript`
   can call `window.boxwarden` directly, which is how the terminal path was
   checked end to end: `listTerminals` against an installed `xterm`,
-  `setStartupCommand` through to `preferences.json`, and `openTerminal`
+  `setGlobalCommands` through to `preferences.json`, and `openTerminal`
   returning the exec line. Feeding that line back through `sh -c` with a script
   that prints its argv is the cheapest proof the quoting holds.
 

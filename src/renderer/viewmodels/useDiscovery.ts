@@ -25,7 +25,15 @@ export const REFRESH_INTERVAL_MS = 5_000;
 
 /** Which lifecycle action holds a container's busy claim. */
 export type LifecycleVerb =
-  'start' | 'stop' | 'kill' | 'open' | 'terminal' | 'rebuild' | 'remove' | 'close-window';
+  | 'start'
+  | 'stop'
+  | 'kill'
+  | 'open'
+  | 'terminal'
+  | 'command'
+  | 'rebuild'
+  | 'remove'
+  | 'close-window';
 
 /**
  * One in-flight action's claim on one container.
@@ -97,6 +105,12 @@ export interface DiscoveryViewModel {
   readonly open: (container: DevContainer) => void;
   /** Open a shell in the container. No-op when no terminal emulator was found. */
   readonly openTerminal: (container: DevContainer) => void;
+  /**
+   * Open a terminal that runs one of the user's commands, named by id. Here
+   * and not in `useTerminals` for the reason `openTerminal` is: it shares the
+   * busy set.
+   */
+  readonly runCommand: (container: DevContainer, commandId: string) => void;
   readonly selectEngine: (selection: EngineSelection) => void;
 }
 
@@ -378,24 +392,47 @@ export function useDiscovery(
    * window. Sharing the set is also what keeps the card's buttons agreeing with
    * each other about whether anything is happening to it.
    */
-  const openTerminal = useCallback(
-    (container: DevContainer) => {
+  const launchTerminal = useCallback(
+    (container: DevContainer, commandId: string | undefined) => {
       if (api === undefined || terminalId === undefined) return;
-      void withBusy([container], 'terminal', async (): Promise<ActionResult> => {
-        const result = await api.openTerminal(container.id, terminalId);
-        if (result.ok) {
-          showInfo(`Opening a terminal in ${cardTitle(container)}…`);
-          return { ok: true };
-        }
-        rememberFallback(
-          result.command === undefined
-            ? undefined
-            : { label: 'Copy command', value: result.command },
-        );
-        return { ok: false, message: result.message };
-      });
+      void withBusy(
+        [container],
+        commandId === undefined ? 'terminal' : 'command',
+        async (): Promise<ActionResult> => {
+          const result = await api.openTerminal(container.id, terminalId, commandId);
+          if (result.ok) {
+            showInfo(`Opening a terminal in ${cardTitle(container)}…`);
+            return { ok: true };
+          }
+          rememberFallback(
+            result.command === undefined
+              ? undefined
+              : { label: 'Copy command', value: result.command },
+          );
+          return { ok: false, message: result.message };
+        },
+      );
     },
     [api, terminalId, showInfo, rememberFallback, withBusy],
+  );
+
+  const openTerminal = useCallback(
+    (container: DevContainer) => {
+      launchTerminal(container, undefined);
+    },
+    [launchTerminal],
+  );
+
+  /**
+   * The same launch with one more line in the script. The renderer names the
+   * command by ID and says nothing about what it is: the main process looks
+   * the id up in its own stored lists and runs that.
+   */
+  const runCommand = useCallback(
+    (container: DevContainer, commandId: string) => {
+      launchTerminal(container, commandId);
+    },
+    [launchTerminal],
   );
 
   /**
@@ -479,6 +516,7 @@ export function useDiscovery(
     stopAll,
     open,
     openTerminal,
+    runCommand,
     selectEngine,
   };
 }
