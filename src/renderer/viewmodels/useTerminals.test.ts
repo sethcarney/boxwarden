@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { containerSettingsKey } from '../../models/index.js';
 import { devContainer } from '../test-fixtures.js';
 import { fakeApi } from './test-api.js';
 import { stubNotices } from './test-notices.js';
@@ -73,97 +74,41 @@ describe('useTerminals', () => {
     expect(notices.showError).not.toHaveBeenCalled();
   });
 
-  describe('the quick command', () => {
-    it('reads the stored command once', async () => {
-      const api = fakeApi({ quickCommand: 'claude --continue' });
-      const { result } = renderHook(() => useTerminals(api, stubNotices()));
+  describe('commands', () => {
+    const claude = { id: 'g1', label: 'Claude Code', command: 'claude', icon: 'claude' } as const;
+    const dev = { id: 'c1', label: 'Dev server', command: 'bun run dev', icon: 'play' } as const;
+    const container = devContainer({ name: 'webapp' });
 
-      await waitFor(() => {
-        expect(result.current.quickCommand).toBe('claude --continue');
+    it('reads both scopes once', async () => {
+      const api = fakeApi({
+        commands: { global: [claude], byContainer: { [containerSettingsKey(container)]: [dev] } },
       });
-      expect(api.getQuickCommand).toHaveBeenCalledTimes(1);
-    });
-
-    /**
-     * The main process trims and caps, and the button's label is derived from
-     * what will run, so the hook shows the answer rather than the keystrokes.
-     */
-    it('shows the command as the main process stored it, not as it was typed', async () => {
-      const api = fakeApi();
-      const { result } = renderHook(() => useTerminals(api, stubNotices()));
-      await waitFor(() => {
-        expect(result.current.quickCommand).toBe('claude');
-      });
-
-      act(() => {
-        result.current.setQuickCommand('  codex  ');
-      });
-
-      await waitFor(() => {
-        expect(result.current.quickCommand).toBe('codex');
-      });
-      expect(api.setQuickCommand).toHaveBeenCalledWith('  codex  ');
-    });
-
-    it('reports a refused change and keeps the old command', async () => {
-      const api = fakeApi();
-      api.setQuickCommand.mockResolvedValue({ ok: false, message: 'could not save' });
       const notices = stubNotices();
       const { result } = renderHook(() => useTerminals(api, notices));
-      await waitFor(() => {
-        expect(result.current.quickCommand).toBe('claude');
-      });
-
-      act(() => {
-        result.current.setQuickCommand('codex');
-      });
 
       await waitFor(() => {
-        expect(notices.showError).toHaveBeenCalledWith('could not save');
+        expect(result.current.globalCommands).toEqual([claude]);
       });
-      expect(result.current.quickCommand).toBe('claude');
+      expect(result.current.containerCommandsFor(container)).toEqual([dev]);
+      expect(api.getCommands).toHaveBeenCalledTimes(1);
     });
 
-    it('has no command, and so no button, when the bridge cannot be asked', async () => {
+    /** Nothing is on by default: a preset is an offer, not a decision. */
+    it('starts with no commands at all', async () => {
       const api = fakeApi();
-      api.getQuickCommand.mockRejectedValue(new Error('no bridge'));
-      const { result } = renderHook(() => useTerminals(api, stubNotices()));
+      const notices = stubNotices();
+      const { result } = renderHook(() => useTerminals(api, notices));
 
       await waitFor(() => {
-        expect(api.getQuickCommand).toHaveBeenCalled();
+        expect(api.getCommands).toHaveBeenCalled();
       });
-      expect(result.current.quickCommand).toBe('');
-    });
-  });
-
-  describe('startup commands', () => {
-    /**
-     * Keyed by host folder rather than container id, so a rebuild — which
-     * recreates the container under a new id — does not lose the command.
-     */
-    it('looks a command up by the container settings key', async () => {
-      const container = devContainer();
-      const api = fakeApi({ startupCommands: { '/home/dev/code/webapp': 'bun run dev' } });
-      const { result } = renderHook(() => useTerminals(api, stubNotices()));
-
-      await waitFor(() => {
-        expect(result.current.startupCommandFor(container)).toBe('bun run dev');
-      });
-    });
-
-    it('reports no command as an empty string, so the input stays controlled', async () => {
-      const api = fakeApi();
-      const { result } = renderHook(() => useTerminals(api, stubNotices()));
-
-      await waitFor(() => {
-        expect(api.getStartupCommands).toHaveBeenCalled();
-      });
-      expect(result.current.startupCommandFor(devContainer())).toBe('');
+      expect(result.current.globalCommands).toEqual([]);
+      expect(result.current.containerCommandsFor(container)).toEqual([]);
     });
 
     /**
-     * Compose members share one `devcontainer.local_folder`, so the folder
-     * alone would give a project's app and db the same command.
+     * Compose members share a host folder, so the key includes the container
+     * name. A database's commands are not its application's.
      */
     it('distinguishes compose siblings', async () => {
       const app = devContainer({
@@ -175,59 +120,116 @@ describe('useTerminals', () => {
         labels: { localFolderRaw: '/home/dev/platform', composeProject: 'platform' },
       });
       const api = fakeApi({
-        startupCommands: { '/home/dev/platform::platform-app-1': 'bun run dev' },
+        commands: { global: [], byContainer: { [containerSettingsKey(app)]: [dev] } },
       });
-      const { result } = renderHook(() => useTerminals(api, stubNotices()));
-
-      await waitFor(() => {
-        expect(result.current.startupCommandFor(app)).toBe('bun run dev');
-      });
-      expect(result.current.startupCommandFor(db)).toBe('');
-    });
-
-    it('sends the container id, never the key it derived', async () => {
-      const container = devContainer();
-      const api = fakeApi();
-      const { result } = renderHook(() => useTerminals(api, stubNotices()));
-
-      await act(async () => {
-        result.current.setStartupCommand(container, '  make watch  ');
-        await vi.waitFor(() => {
-          expect(api.setStartupCommand).toHaveBeenCalledWith(container.id, '  make watch  ');
-        });
-      });
-    });
-
-    it('mirrors the trimmed value the main process stored', async () => {
-      const container = devContainer();
-      const api = fakeApi();
-      const { result } = renderHook(() => useTerminals(api, stubNotices()));
-
-      act(() => {
-        result.current.setStartupCommand(container, '  make watch  ');
-      });
-      // `waitFor` from Testing Library, not vitest's: the mirror is React
-      // state, so the assertion has to run inside act for the update to have
-      // been flushed.
-      await waitFor(() => {
-        expect(result.current.startupCommandFor(container)).toBe('make watch');
-      });
-    });
-
-    it('does not mirror a value the main process refused', async () => {
-      const container = devContainer();
-      const api = fakeApi();
-      api.setStartupCommand.mockResolvedValue({ ok: false, message: 'no longer in the last scan' });
       const notices = stubNotices();
       const { result } = renderHook(() => useTerminals(api, notices));
 
-      await act(async () => {
-        result.current.setStartupCommand(container, 'make watch');
-        await vi.waitFor(() => {
-          expect(notices.showError).toHaveBeenCalledWith('no longer in the last scan');
-        });
+      await waitFor(() => {
+        expect(result.current.containerCommandsFor(app)).toEqual([dev]);
       });
-      expect(result.current.startupCommandFor(container)).toBe('');
+      expect(result.current.containerCommandsFor(db)).toEqual([]);
+    });
+
+    /**
+     * A new command has no id until the main process assigns one, and a button
+     * with no id cannot run. So state is the main process's answer, never the
+     * list that was sent.
+     */
+    it('shows the lists as the main process stored them, not as they were sent', async () => {
+      const api = fakeApi();
+      api.setGlobalCommands.mockResolvedValue({
+        ok: true,
+        commands: { global: [claude], byContainer: {} },
+      });
+      const notices = stubNotices();
+      const { result } = renderHook(() => useTerminals(api, notices));
+      await waitFor(() => {
+        expect(api.getCommands).toHaveBeenCalled();
+      });
+
+      const draft = { label: '', command: ' claude ', icon: 'claude' } as const;
+      act(() => {
+        result.current.setGlobalCommands([draft]);
+      });
+
+      await waitFor(() => {
+        expect(result.current.globalCommands).toEqual([claude]);
+      });
+      expect(api.setGlobalCommands).toHaveBeenCalledWith([draft]);
+    });
+
+    it('sends the container id, never the key it derived', async () => {
+      const api = fakeApi();
+      api.setContainerCommands.mockResolvedValue({
+        ok: true,
+        commands: { global: [], byContainer: { [containerSettingsKey(container)]: [dev] } },
+      });
+      const notices = stubNotices();
+      const { result } = renderHook(() => useTerminals(api, notices));
+      await waitFor(() => {
+        expect(api.getCommands).toHaveBeenCalled();
+      });
+
+      act(() => {
+        result.current.setContainerCommands(container, [dev]);
+      });
+
+      await waitFor(() => {
+        expect(result.current.containerCommandsFor(container)).toEqual([dev]);
+      });
+      expect(api.setContainerCommands).toHaveBeenCalledWith(container.id, [dev]);
+    });
+
+    it('reports a refused change and keeps what it had', async () => {
+      const api = fakeApi({ commands: { global: [claude], byContainer: {} } });
+      api.setGlobalCommands.mockResolvedValue({ ok: false, message: 'Could not save.' });
+      const notices = stubNotices();
+      const { result } = renderHook(() => useTerminals(api, notices));
+      await waitFor(() => {
+        expect(result.current.globalCommands).toEqual([claude]);
+      });
+
+      act(() => {
+        result.current.setGlobalCommands([]);
+      });
+
+      await waitFor(() => {
+        expect(notices.showError).toHaveBeenCalledWith('Could not save.');
+      });
+      expect(result.current.globalCommands).toEqual([claude]);
+    });
+
+    it('reports a bridge that threw', async () => {
+      const api = fakeApi();
+      const gone = new Error('bridge gone');
+      api.setContainerCommands.mockRejectedValue(gone);
+      const notices = stubNotices();
+      const { result } = renderHook(() => useTerminals(api, notices));
+      await waitFor(() => {
+        expect(api.getCommands).toHaveBeenCalled();
+      });
+
+      act(() => {
+        result.current.setContainerCommands(container, [dev]);
+      });
+
+      await waitFor(() => {
+        expect(notices.showThrown).toHaveBeenCalledWith(gone);
+      });
+    });
+
+    it('has no commands, and so no buttons, when the bridge cannot be asked', async () => {
+      const api = fakeApi();
+      api.getCommands.mockRejectedValue(new Error('bridge gone'));
+      const notices = stubNotices();
+      const { result } = renderHook(() => useTerminals(api, notices));
+
+      await waitFor(() => {
+        expect(api.getCommands).toHaveBeenCalled();
+      });
+      expect(result.current.globalCommands).toEqual([]);
+      expect(notices.showError).not.toHaveBeenCalled();
     });
   });
 });

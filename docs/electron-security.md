@@ -67,18 +67,19 @@ The same reasoning explains why `openInEditor` takes a **container id**, not a
 against a host path the renderer supplied. The main process looks up its own
 copy from the last scan instead.
 
-`openTerminal` follows it twice over. It takes an id, and it does **not** take
-the startup command — the main process reads its own stored copy, keyed off its
-own copy of the container. `setStartupCommand` is the same shape from the other
-direction: the renderer sends the command text, and the main process derives
-the key it is filed under. A renderer cannot write a startup command against a
-folder it invented, nor run one it merely claimed was stored.
+`openTerminal` follows it twice over. It takes a container id, and where it
+runs one of the user's commands it takes that command's **id**, not its text:
+the main process resolves the id against its own stored lists, the container's
+own and then the global ones, and refuses one it does not hold. An id from
+another container's list resolves to nothing.
 
-The quick command is the same rule with one more piece. `openTerminal` takes a
-`mode`, and it is a closed selector (`'shell'` or `'quick-command'`, anything
-else read as `'shell'`), not the command: the text that runs is the main
-process's own stored copy. `setQuickCommand` is where that text crosses the
-bridge, as user-authored shell code that only ever runs inside a container.
+`setGlobalCommands` and `setContainerCommands` are where command text crosses
+the bridge, as user-authored shell code that only ever runs inside a
+container. Each carries the whole next list for one scope, and the main process
+parses it as it would the file on disk: a closed set of icons, bounded lengths
+and counts, and ids it assigns itself. `setContainerCommands` takes a container
+id and derives the key the list is filed under, so a renderer cannot write a
+command against a folder it invented, nor run one it merely claimed was stored.
 
 ### The renderer never names a path
 
@@ -176,7 +177,7 @@ allow-listed documentation origins.
 
 `src/main/terminal/launch.ts` follows the same rule with a sharper edge: what
 it launches is, by design, a command line containing user-authored shell code —
-the container's startup command. That code is meant to run inside the
+one of the user's commands. That code is meant to run inside the
 container, and `shell: true` would run a copy of it on the host first.
 
 Wherever the terminal emulator accepts an argv array, containment is
@@ -191,7 +192,7 @@ tests that feed them a deliberately hostile command. Read
 Two smaller notes on the same path. `discovery/resolve.ts` refuses to resolve a
 `.cmd` or `.bat` on Windows, because Node will not spawn one without
 `shell: true` and accepting it here would only move the pressure to the
-launcher. And the startup command is normalised, not filtered
+launcher. And a command is normalised, not filtered
 (`models/terminal.ts`): NUL and CR are stripped because they would be mangled
 downstream, and nothing else is touched. The command is shell code by design;
 containment is argv, not a denylist.

@@ -4,6 +4,8 @@ import type {
   EditorAttachment,
   EditorId,
   GitStatus,
+  TerminalCommand,
+  TerminalCommandDraft,
 } from '../../models/index.js';
 import { ComposeGroup } from '../components/ComposeGroup.js';
 import { ContainerCard } from '../components/ContainerCard.js';
@@ -21,8 +23,8 @@ interface Props {
   readonly editorAvailable: boolean;
   readonly terminalName: string | undefined;
   readonly terminalAvailable: boolean;
-  readonly startupCommandFor: (container: DevContainer) => string;
-  readonly quickCommand: string;
+  readonly globalCommands: readonly TerminalCommand[];
+  readonly containerCommandsFor: (container: DevContainer) => readonly TerminalCommand[];
   readonly now: number;
   readonly isBusy: (id: DevContainer['id']) => boolean;
   readonly busyVerb: (id: DevContainer['id']) => LifecycleVerb | undefined;
@@ -53,8 +55,11 @@ interface Props {
   readonly onCloseWindow: (container: DevContainer) => void;
   readonly onOpen: (container: DevContainer) => void;
   readonly onOpenTerminal: (container: DevContainer) => void;
-  readonly onRunQuickCommand: (container: DevContainer) => void;
-  readonly onStartupCommandChange: (container: DevContainer, command: string) => void;
+  readonly onRunCommand: (container: DevContainer, commandId: string) => void;
+  readonly onChangeCommands: (
+    container: DevContainer,
+    commands: readonly TerminalCommandDraft[],
+  ) => void;
   readonly onStartAll: (containers: readonly DevContainer[]) => void;
   readonly onStopAll: (containers: readonly DevContainer[]) => void;
 }
@@ -75,8 +80,8 @@ export function ContainerList({
   editorAvailable,
   terminalName,
   terminalAvailable,
-  startupCommandFor,
-  quickCommand,
+  globalCommands,
+  containerCommandsFor,
   now,
   isBusy,
   busyVerb,
@@ -96,8 +101,8 @@ export function ContainerList({
   onCloseWindow,
   onOpen,
   onOpenTerminal,
-  onRunQuickCommand,
-  onStartupCommandChange,
+  onRunCommand,
+  onChangeCommands,
   onStartAll,
   onStopAll,
 }: Props) {
@@ -112,8 +117,8 @@ export function ContainerList({
       editorAvailable={editorAvailable}
       terminalName={terminalName}
       terminalAvailable={terminalAvailable}
-      startupCommand={startupCommandFor(container)}
-      quickCommand={quickCommand}
+      globalCommands={globalCommands}
+      containerCommands={containerCommandsFor(container)}
       busy={isBusy(container.id)}
       busyAction={busyVerb(container.id)}
       now={now}
@@ -134,8 +139,8 @@ export function ContainerList({
       onCloseWindow={onCloseWindow}
       onOpen={onOpen}
       onOpenTerminal={onOpenTerminal}
-      onRunQuickCommand={onRunQuickCommand}
-      onStartupCommandChange={onStartupCommandChange}
+      onRunCommand={onRunCommand}
+      onChangeCommands={onChangeCommands}
     />
   );
 

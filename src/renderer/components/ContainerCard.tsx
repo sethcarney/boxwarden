@@ -4,6 +4,8 @@ import type {
   EditorAttachment,
   EditorId,
   GitStatus,
+  TerminalCommand,
+  TerminalCommandDraft,
 } from '../../models/index.js';
 import {
   canStart,
@@ -30,18 +32,23 @@ import {
   openBlockedReason,
   portLabel,
   sshAgentBadge,
-  quickCommandAction,
+  commandButtons,
   terminalBlockedReason,
   visiblePorts,
 } from '../presenters.js';
 import type { LifecycleVerb } from '../viewmodels/useDiscovery.js';
 import type { ButtonStyle } from '../view.js';
+import { VscGlobe } from 'react-icons/vsc';
 import { ActionLabel } from './ActionLabel.js';
 import { BranchMenu } from './BranchMenu.js';
 import { AgentGlyph } from './AgentGlyph.js';
 import { EditorGlyph } from './EditorGlyph.js';
-import { StartupCommandField } from './StartupCommandField.js';
+import { CommandEditor } from './CommandEditor.js';
+import { CommandGlyph } from './CommandGlyph.js';
 import { StatusDot } from './StatusDot.js';
+
+/** Stable, so a card given no commands does not get a new array every render. */
+const NONE: readonly TerminalCommand[] = [];
 
 interface Props {
   readonly container: DevContainer;
@@ -52,9 +59,10 @@ interface Props {
   readonly terminalName: string | undefined;
   readonly terminalAvailable: boolean;
   /** '' when none is set. */
-  readonly startupCommand: string;
-  /** The global quick command; '' draws no button. Optional so a caller with none says nothing. */
-  readonly quickCommand?: string;
+  /** The commands on every container. Optional so a caller with none says nothing. */
+  readonly globalCommands?: readonly TerminalCommand[];
+  /** This container's own commands. */
+  readonly containerCommands?: readonly TerminalCommand[];
   readonly busy: boolean;
   /**
    * Which action is holding the busy claim — see `busyVerb` in `useDiscovery`.
@@ -125,8 +133,12 @@ interface Props {
   readonly onCloseWindow: (container: DevContainer) => void;
   readonly onOpen: (container: DevContainer) => void;
   readonly onOpenTerminal: (container: DevContainer) => void;
-  readonly onRunQuickCommand?: (container: DevContainer) => void;
-  readonly onStartupCommandChange: (container: DevContainer, command: string) => void;
+  readonly onRunCommand?: (container: DevContainer, commandId: string) => void;
+  /** Absent where the card cannot change its commands, which hides the editor. */
+  readonly onChangeCommands?: (
+    container: DevContainer,
+    commands: readonly TerminalCommandDraft[],
+  ) => void;
 }
 
 /**
@@ -143,8 +155,8 @@ export function ContainerCard({
   editorAvailable,
   terminalName,
   terminalAvailable,
-  startupCommand,
-  quickCommand = '',
+  globalCommands = NONE,
+  containerCommands = NONE,
   busy,
   busyAction,
   now,
@@ -163,14 +175,14 @@ export function ContainerCard({
   onCloseWindow,
   onOpen,
   onOpenTerminal,
-  onRunQuickCommand,
-  onStartupCommandChange,
+  onRunCommand,
+  onChangeCommands,
 }: Props) {
   const unresolved = container.localFolder.kind === 'unresolved';
   const ports = visiblePorts(container);
   const blocked = openBlockedReason(container, editorAvailable, editorName);
   const terminalBlocked = terminalBlockedReason(container, terminalAvailable, terminalName);
-  const quick = quickCommandAction(quickCommand, terminalBlocked);
+  const commands = commandButtons(globalCommands, containerCommands, terminalBlocked);
   const agent = sshAgentBadge(container.sshAgent);
   const badges = agentBadges(claude);
   const attached = editorBadge(editor);
@@ -197,6 +209,7 @@ export function ContainerCard({
   // step with the card it belongs to.
   const menuId = `card-menu-${container.id}`;
   const confirmId = `card-remove-${container.id}`;
+  const commandsId = `card-commands-${container.id}`;
 
   return (
     <article
@@ -378,15 +391,71 @@ export function ContainerCard({
             </dd>
           </>
         )}
-
-        <StartupCommandField
-          value={startupCommand}
-          disabled={busy}
-          onCommit={(command) => {
-            onStartupCommandChange(container, command);
-          }}
-        />
       </dl>
+
+      {/* The user's commands, each a terminal that opens already running one.
+          A strip of its own rather than more buttons in the action bar: that
+          bar never wraps and this one must, since a card can hold a dozen.
+          Absent with the folder gone, like Terminal, and absent when there is
+          nothing to draw and no way to add anything. */}
+      {missing === undefined && (commands.length > 0 || onChangeCommands !== undefined) && (
+        <div className="card-commands">
+          {onRunCommand !== undefined &&
+            commands.map((command) => (
+              <button
+                key={command.id}
+                type="button"
+                className={command.global ? 'command command-is-global' : 'command'}
+                disabled={busy || terminalBlocked !== undefined}
+                title={command.title}
+                onClick={() => {
+                  onRunCommand(container, command.id);
+                }}
+              >
+                <CommandGlyph icon={command.icon} />
+                <span className="command-label">{command.label}</span>
+                {/* The mark that says "this one is on every container". It
+                    is decoration over the tooltip, which says it in words. */}
+                {command.global && (
+                  <VscGlobe className="command-scope" size={11} aria-hidden="true" />
+                )}
+              </button>
+            ))}
+
+          {onChangeCommands !== undefined && (
+            <>
+              <button
+                type="button"
+                className="command command-edit"
+                aria-label={`Commands for ${cardTitle(container)}`}
+                title="Add or edit this container's commands"
+                popoverTarget={commandsId}
+              >
+                <span aria-hidden="true">+</span>
+                {commands.length === 0 && <span className="command-label">Command</span>}
+              </button>
+
+              <div
+                id={commandsId}
+                className="card-commands-editor"
+                popover="auto"
+                role="dialog"
+                aria-label={`Commands for ${cardTitle(container)}`}
+              >
+                <h3>Commands for this container</h3>
+                <CommandEditor
+                  scope="container"
+                  commands={containerCommands}
+                  onChange={(next) => {
+                    onChangeCommands(container, next);
+                  }}
+                />
+                <p className="command-hint">Commands for every container are under Preferences.</p>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {missing !== undefined && <p className="card-note">{missing.note}</p>}
 
@@ -437,23 +506,6 @@ export function ContainerCard({
             }}
           >
             <ActionLabel icon="terminal" style={buttons} text="Terminal" />
-          </button>
-        )}
-
-        {/* Beside Terminal because it IS a terminal, with one more line run in
-            it. Absent rather than disabled when no command is set: a greyed
-            button with nothing behind it is a question on every card. */}
-        {missing === undefined && quick !== undefined && onRunQuickCommand !== undefined && (
-          <button
-            type="button"
-            className="quick-command"
-            disabled={busy || terminalBlocked !== undefined}
-            title={quick.title}
-            onClick={() => {
-              onRunQuickCommand(container);
-            }}
-          >
-            <ActionLabel icon="quick-command" style={buttons} text={quick.label} />
           </button>
         )}
 

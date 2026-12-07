@@ -8,8 +8,6 @@ import {
   canSelfUpdate,
   detectInstallKind,
   resolveProjectRoots,
-  parseQuickCommand,
-  withStartupCommand,
 } from '../models/index.js';
 import { registerIpcHandlers } from './ipc.js';
 import type { DockerBackend } from './docker/backend.js';
@@ -395,18 +393,9 @@ void app.whenReady().then(async () => {
       persist({ ...preferences, engineSelection });
     },
     terminals: {
-      startupCommands: () => preferences.startupCommands,
-      setStartupCommand: (key, command) => {
-        persist({
-          ...preferences,
-          startupCommands: withStartupCommand(preferences.startupCommands, key, command),
-        });
-      },
-      quickCommand: () => preferences.quickCommand,
-      setQuickCommand: (command) => {
-        // Through the same parser the file is read with, so what is stored is
-        // exactly what a restart would load: trimmed, capped, `''` for off.
-        persist({ ...preferences, quickCommand: parseQuickCommand(command) });
+      commands: () => preferences.commands,
+      setCommands: (commands) => {
+        persist({ ...preferences, commands });
       },
     },
     git: {

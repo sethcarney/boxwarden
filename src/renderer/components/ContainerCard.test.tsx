@@ -53,8 +53,8 @@ function renderCard(
     onCloseWindow: vi.fn(),
     onOpen: vi.fn(),
     onOpenTerminal: vi.fn(),
-    onRunQuickCommand: vi.fn(),
-    onStartupCommandChange: vi.fn(),
+    onRunCommand: vi.fn(),
+    onChangeCommands: vi.fn(),
   };
   const { container: dom } = render(
     <ContainerCard
@@ -64,7 +64,6 @@ function renderCard(
       editorAvailable
       terminalName="GNOME Terminal"
       terminalAvailable
-      startupCommand=""
       busy={false}
       buildGate={{ ready: true }}
       now={NOW}
@@ -99,7 +98,6 @@ describe('ContainerCard', () => {
           editorAvailable
           terminalName="GNOME Terminal"
           terminalAvailable
-          startupCommand=""
           busy={false}
           now={NOW}
           onStart={vi.fn()}
@@ -111,7 +109,6 @@ describe('ContainerCard', () => {
           buildGate={{ ready: true }}
           onOpen={vi.fn()}
           onOpenTerminal={vi.fn()}
-          onStartupCommandChange={vi.fn()}
         />,
       );
       expect(dom.querySelector('.card-degraded')).not.toBeNull();
@@ -323,41 +320,110 @@ describe('ContainerCard', () => {
     });
   });
 
-  describe('the quick-command button', () => {
-    it('is named after the program and says the whole command in its tooltip', async () => {
-      const container = devContainer();
-      const { onRunQuickCommand } = renderCard(container, {
-        quickCommand: 'claude --continue',
+  describe('command buttons', () => {
+    const claude = { id: 'g1', label: 'Claude Code', command: 'claude', icon: 'claude' } as const;
+    const dev = { id: 'c1', label: 'Dev server', command: 'bun run dev', icon: 'play' } as const;
+    const stopped = () =>
+      devContainer({
+        runtime: { state: 'exited', exitCode: 0, finishedAt: new Date(NOW - 3_600_000) },
       });
-      const button = screen.getByRole('button', { name: 'claude' });
-      expect(button.getAttribute('title')).toContain('claude --continue');
 
-      await userEvent.click(button);
-      expect(onRunQuickCommand).toHaveBeenCalledWith(container);
+    it('draws one button per command and runs it by id', async () => {
+      const container = devContainer();
+      const { onRunCommand } = renderCard(container, {
+        globalCommands: [claude],
+        containerCommands: [dev],
+      });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Dev server' }));
+      expect(onRunCommand).toHaveBeenCalledWith(container, 'c1');
+      await userEvent.click(screen.getByRole('button', { name: 'Claude Code' }));
+      expect(onRunCommand).toHaveBeenCalledWith(container, 'g1');
     });
 
-    it('is not drawn when no command is set', () => {
-      renderCard(devContainer(), { quickCommand: '' });
-      expect(screen.queryByRole('button', { name: 'claude' })).toBeNull();
+    it('says the whole command in the tooltip', () => {
+      renderCard(devContainer(), { containerCommands: [dev] });
+      expect(screen.getByRole('button', { name: 'Dev server' }).getAttribute('title')).toContain(
+        'bun run dev',
+      );
+    });
+
+    it('marks a global command and not a container one', () => {
+      renderCard(devContainer(), { globalCommands: [claude], containerCommands: [dev] });
+      const global = screen.getByRole('button', { name: 'Claude Code' });
+      const own = screen.getByRole('button', { name: 'Dev server' });
+      expect(global.classList.contains('command-is-global')).toBe(true);
+      expect(global.getAttribute('title')).toMatch(/every container/i);
+      expect(own.classList.contains('command-is-global')).toBe(false);
+    });
+
+    /** Nothing is on by default: no commands means no command buttons. */
+    it('draws none when there are no commands, only the way to add one', () => {
+      const { dom } = renderCard(devContainer());
+      expect(dom.querySelectorAll('.card-commands .command:not(.command-edit)')).toHaveLength(0);
+      expect(screen.getByRole('button', { name: 'Commands for webapp' })).toBeDefined();
     });
 
     it('is disabled for the reason Terminal is, when the container is not running', () => {
-      renderCard(
-        devContainer({
-          runtime: { state: 'exited', exitCode: 0, finishedAt: new Date(NOW - 3_600_000) },
-        }),
-        {
-          quickCommand: 'claude',
-        },
-      );
-      const button = screen.getByRole('button', { name: 'claude' });
+      renderCard(stopped(), { globalCommands: [claude] });
+      const button = screen.getByRole('button', { name: 'Claude Code' });
       expect(button.hasAttribute('disabled')).toBe(true);
       expect(button.getAttribute('title')).toMatch(/running container/i);
     });
 
-    it('keeps its name under the icons style', () => {
-      renderCard(devContainer(), { quickCommand: 'claude', buttons: 'icons' });
-      expect(screen.getByRole('button', { name: 'claude' })).toBeTruthy();
+    /** Commands can be set up on a stopped container; they just cannot run yet. */
+    it('still lets the commands be edited while the container is stopped', () => {
+      renderCard(stopped());
+      expect(
+        screen.getByRole('button', { name: 'Commands for webapp' }).hasAttribute('disabled'),
+      ).toBe(false);
+    });
+
+    /**
+     * The editor is a popover, closed until its button is pressed, so jsdom
+     * reports its contents as hidden.
+     */
+    it("edits this container's own list, not the global one", async () => {
+      const container = devContainer();
+      const { onChangeCommands } = renderCard(container, {
+        globalCommands: [claude],
+        containerCommands: [dev],
+      });
+
+      expect(screen.queryByRole('button', { name: 'Edit Claude Code', hidden: true })).toBeNull();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Remove Dev server', hidden: true }),
+      );
+      expect(onChangeCommands).toHaveBeenCalledWith(container, []);
+    });
+
+    it('offers no editor where the card cannot change its commands', () => {
+      const container = devContainer();
+      render(
+        <ContainerCard
+          container={container}
+          editorId="vscode"
+          editorName="VS Code"
+          editorAvailable
+          terminalName="GNOME Terminal"
+          terminalAvailable
+          globalCommands={[claude]}
+          busy={false}
+          buildGate={{ ready: true }}
+          now={NOW}
+          onStart={vi.fn()}
+          onStop={vi.fn()}
+          onKill={vi.fn()}
+          onRebuild={vi.fn()}
+          onRemove={vi.fn()}
+          onCloseWindow={vi.fn()}
+          onOpen={vi.fn()}
+          onOpenTerminal={vi.fn()}
+          onRunCommand={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'Claude Code' })).toBeDefined();
+      expect(screen.queryByRole('button', { name: 'Commands for webapp' })).toBeNull();
     });
   });
 
@@ -519,7 +585,6 @@ describe('ContainerCard', () => {
           editorAvailable
           terminalName="GNOME Terminal"
           terminalAvailable
-          startupCommand=""
           busy={false}
           now={NOW}
           onStart={vi.fn()}
@@ -531,7 +596,6 @@ describe('ContainerCard', () => {
           buildGate={{ ready: true }}
           onOpen={vi.fn()}
           onOpenTerminal={vi.fn()}
-          onStartupCommandChange={vi.fn()}
         />,
       );
       expect(dom.querySelector('.ports')).toBeNull();
@@ -1101,10 +1165,11 @@ describe('ContainerCard', () => {
     });
 
     it('names the container and what survives in the confirmation', () => {
-      renderCard(exited());
-      const dialog = screen.getByRole('dialog', { hidden: true });
-      expect(dialog.textContent).toContain('vsc-webapp');
-      expect(dialog.textContent).toContain('named volumes are kept');
+      const { dom } = renderCard(exited());
+      // By class: the commands editor is a dialog too.
+      const dialog = dom.querySelector('.card-confirm');
+      expect(dialog?.textContent).toContain('vsc-webapp');
+      expect(dialog?.textContent).toContain('named volumes are kept');
     });
 
     it('does not remove on Cancel', async () => {

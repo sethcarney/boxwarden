@@ -12,7 +12,7 @@ function renderPreferences(overrides: Partial<ComponentProps<typeof PreferencesV
     onChangeView: vi.fn(),
     onChooseEditor: vi.fn(),
     onChooseTerminal: vi.fn(),
-    onChangeQuickCommand: vi.fn(),
+    onChangeGlobalCommands: vi.fn(),
   };
   render(
     <PreferencesView
@@ -25,7 +25,7 @@ function renderPreferences(overrides: Partial<ComponentProps<typeof PreferencesV
       terminals={[{ id: 'gnome-terminal', displayName: 'GNOME Terminal', available: true }]}
       terminalId="gnome-terminal"
       showTerminalPicker
-      quickCommand="claude"
+      globalCommands={[]}
       {...handlers}
       {...overrides}
     />,
@@ -80,21 +80,19 @@ describe('PreferencesView', () => {
     expect(screen.queryByRole('combobox', { name: 'Terminal' })).toBeNull();
   });
 
-  it('shows the quick command and commits an edit when the field is left', async () => {
-    const { onChangeQuickCommand } = renderPreferences();
-    const field = screen.getByRole('textbox', { name: 'Quick command' });
-    expect((field as HTMLInputElement).value).toBe('claude');
-
-    await userEvent.clear(field);
-    await userEvent.type(field, 'codex{Enter}');
-    expect(onChangeQuickCommand).toHaveBeenCalledWith('codex');
+  it('lists the global commands', () => {
+    renderPreferences({
+      globalCommands: [{ id: 'g1', label: 'Claude Code', command: 'claude', icon: 'claude' }],
+    });
+    expect(screen.getByRole('button', { name: 'Edit Claude Code' })).toBeDefined();
   });
 
-  it('does not commit an edit that was abandoned with Escape', async () => {
-    const { onChangeQuickCommand } = renderPreferences();
-    const field = screen.getByRole('textbox', { name: 'Quick command' });
-    await userEvent.type(field, ' --continue{Escape}');
-    expect(onChangeQuickCommand).not.toHaveBeenCalled();
-    expect((field as HTMLInputElement).value).toBe('claude');
+  /** A preset is one click, and what goes back is the whole next list. */
+  it('adds a preset to the global list in one click', async () => {
+    const { onChangeGlobalCommands } = renderPreferences();
+    await userEvent.click(screen.getByRole('button', { name: 'Claude Code' }));
+    expect(onChangeGlobalCommands).toHaveBeenCalledWith([
+      { label: 'Claude Code', command: 'claude', icon: 'claude' },
+    ]);
   });
 });

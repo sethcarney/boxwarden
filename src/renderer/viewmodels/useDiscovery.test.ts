@@ -233,10 +233,10 @@ describe('useDiscovery', () => {
   });
 
   /**
-   * The renderer chooses between two launches and names neither command: the
-   * mode is the whole of what it says, and the main process runs its own copy.
+   * The renderer names a command by id and never by its text: the id is the
+   * whole of what it says, and the main process runs its own stored copy.
    */
-  it('opens a plain shell and the quick command as two modes of one verb', async () => {
+  it('opens a plain shell with no command id, and a command by its id', async () => {
     const api = fakeApi({ snapshot: snapshot({ containers: [running] }) });
     const notices = stubNotices();
     const { result } = renderHook(() => useDiscovery(api, notices, 'vscode', 'gnome-terminal'));
@@ -247,22 +247,18 @@ describe('useDiscovery', () => {
     await act(async () => {
       result.current.openTerminal(running);
       await vi.waitFor(() => {
-        expect(api.openTerminal).toHaveBeenCalledWith(running.id, 'gnome-terminal', 'shell');
+        expect(api.openTerminal).toHaveBeenCalledWith(running.id, 'gnome-terminal', undefined);
       });
     });
     await act(async () => {
-      result.current.runQuickCommand(running);
+      result.current.runCommand(running, 'g1');
       await vi.waitFor(() => {
-        expect(api.openTerminal).toHaveBeenCalledWith(
-          running.id,
-          'gnome-terminal',
-          'quick-command',
-        );
+        expect(api.openTerminal).toHaveBeenCalledWith(running.id, 'gnome-terminal', 'g1');
       });
     });
   });
 
-  it('offers the exec command to copy when the quick command cannot be launched', async () => {
+  it('offers the exec command to copy when a command cannot be launched', async () => {
     const api = fakeApi({ snapshot: snapshot({ containers: [running] }) });
     api.openTerminal.mockResolvedValue({
       ok: false,
@@ -277,7 +273,7 @@ describe('useDiscovery', () => {
     });
 
     await act(async () => {
-      result.current.runQuickCommand(running);
+      result.current.runCommand(running, 'g1');
       await vi.waitFor(() => {
         expect(notices.showError).toHaveBeenCalledWith(
           'Could not find GNOME Terminal on this machine.',

@@ -85,7 +85,7 @@ issue, and every value derived from the two.
 | `useDiscovery`    | snapshot, busy set, start/stop/open/terminal, engine choice | polled every 5s   |
 | `useProjects`     | scan, roots, unbuilt/built partition                        | on open, on ask   |
 | `useEditors`      | installed editors, the chosen one                           | read once         |
-| `useTerminals`    | installed emulators, the chosen one, startup commands       | read once         |
+| `useTerminals`    | installed emulators, the chosen one, the command lists      | read once         |
 | `useNotices`      | the message bar and the copyable fallback                   | event-driven      |
 | `useClaudeStatus` | Claude Code presence per container                          | polled every 15s  |
 | `useGitStatus`    | the branch each workspace folder is on                      | polled every 30s  |
@@ -94,21 +94,21 @@ issue, and every value derived from the two.
 | `useAdvisories`   | which advice is hidden, which screen is showing             | never touches IPC |
 | `useTheme`        | layout + theme, persisted to localStorage                   | never touches IPC |
 
-`useTerminals` owns the emulator list and the startup commands but not
+`useTerminals` owns the emulator list and the command lists but not
 `openTerminal`, which lives in `useDiscovery` with the other container actions:
 they share one busy set, and two independent sets would let one re-enable a
 button the other still considers busy.
 
 Plus three small ones — `useClock` (one timer for every relative timestamp on
 screen), `useCopyToClipboard` (a write that can be refused, and a timer that
-must be cancelled on unmount), and `useStartupCommandDraft`.
+must be cancelled on unmount), and `useCommandDraft`.
 
 The last is the one that shows the layer is about direction rather than about a
 single object. It is **not** composed into `useAppViewModel`: one instance lives
-with each startup-command field, because the draft is where the text cursor is,
+with each command editor, because the draft is where the text cursor is,
 and hoisting it would re-render every card on every keystroke to hold a value
-only one of them can see. It is still a ViewModel — the rules about when an
-edit commits and when it is thrown away are decisions, and a View decides
+only one of them can see. It is still a ViewModel — the rules about what a
+submit adds, what it replaces and when the form empties are decisions, and a View decides
 nothing. `mvvm/no-state-in-view` is what keeps that from drifting back into the
 component.
 
@@ -526,7 +526,7 @@ the BOOTSTRAP contained the double quotes, so it was the bootstrap that came
 out mangled and `sh` ran the profile after all. The symptom was identical both
 times: a terminal opened at `/` instead of the workspace, showing raw prompt
 escape sequences. A property test now asserts the rule over the whole argv, on
-every transport, with a hostile startup command in it.
+every transport, with a hostile command in it.
 
 **Which terminal, and how it wants to be told.** `terminal/targets.ts` is a
 table of twelve emulators with three invocation styles:
@@ -552,7 +552,7 @@ always present on a Linux desktop, so they go last.
 **Where the shell starts.** `docker exec` begins in the image's `WorkingDir`,
 which for most base images is `/` — so a terminal opened on a workspace lands
 nowhere near it. The script's first line is a `cd` to `workspaceFolder`, which
-also means the startup command below runs from the workspace rather than from
+also means a command (below) runs from the workspace rather than from
 the root.
 
 It is a `cd` rather than `docker exec -w`, and that is the interesting choice.
@@ -599,31 +599,34 @@ shell — VS Code runs that too, so noise from there is a dotfile bug rather tha
 something to hide. Inside the container, `bash -lc true` and `bash -ic true`
 (both with stdin from `/dev/null`, and both capturing `2>&1`) separate the two.
 
-**The startup command.** A per-container command, run inside the container
-before the interactive shell each time a terminal opens. It is deliberately
-shell code — that is the feature — and it is deliberately shell code on the
-_container's_ side of the boundary: it travels encoded, as a single argv
-element, the whole way, and where an emulator forces it into a string, the
-quoting above is what keeps it inert on the host. It is not backgrounded, so a dev server holds
-the window and shows its output, and interrupting it lands in a shell rather
-than closing the terminal.
+**Commands.** A card can carry buttons that each open a terminal and run one
+stored command in it before the shell is handed over. A command is deliberately
+shell code, and deliberately shell code on the _container's_ side of the
+boundary: it travels encoded, as a single argv element, the whole way, and
+where an emulator forces it into a string, the quoting above is what keeps it
+inert on the host. It is not backgrounded, so a dev server holds the window and
+shows its output, and it is not `exec`ed, so a program that exits or was never
+installed leaves a shell behind rather than a closed window.
 
-It is stored by `containerSettingsKey`, which is the host folder rather than
-the container id: rebuilding a dev container is the most common thing anyone
-does to one, and it recreates the container under a new id. A startup command
-that evaporates on rebuild is worse than none. Compose members append their
-container name, since every service in a project shares one folder label. The
-map lives in `preferences.json` beside the engine selection and the scan roots.
+Commands come in two scopes. Global ones are on every container and are edited
+on the Preferences screen; a container's own are edited from its card. Both are
+lists, each entry a label, the command and an icon from a closed set. Nothing
+is there by default: the editor offers presets for the common agent CLIs, one
+click each, and adds none on its own.
 
-**The quick command.** One more command, global rather than per container, with
-a button of its own beside Terminal: open a terminal and run this in it, then
-hand over the shell. It defaults to `claude` and is changed, or cleared to
-remove the button, on the Preferences screen. It runs after the startup
-command, because that is where the environment gets prepared, and it is not
-`exec`ed, so a program that exits or was never installed leaves a shell behind
-rather than a closed window. The renderer asks for it with a closed `mode` on
-`openTerminal` and never sends the command itself; the main process runs its
-own stored copy, encoded the same way as everything else in the script.
+The renderer names a command by id and never sends its text to run.
+`openTerminal(id, terminalId, commandId?)` resolves the id against the main
+process's own stored lists, the container's first and then the global ones, and
+refuses an id it does not hold. Editing sends the whole next list for one
+scope, which the main process parses exactly as it parses the file on disk and
+answers with what it stored, ids assigned.
+
+A container's commands are stored by `containerSettingsKey`, which is the host
+folder rather than the container id: rebuilding a dev container is the most
+common thing anyone does to one, and it recreates the container under a new id.
+Compose members append their container name, since every service in a project
+shares one folder label. The lists live in `preferences.json` beside the engine
+selection and the scan roots.
 
 ## What is running inside: Claude Code, and attached editors
 

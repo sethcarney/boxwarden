@@ -12,8 +12,9 @@ import type {
   GitStatus,
   ProjectId,
   ProjectScan,
+  TerminalCommandDraft,
+  TerminalCommands,
   TerminalId,
-  TerminalLaunchMode,
   UpdateStatus,
 } from '../models/index.js';
 
@@ -168,8 +169,8 @@ export type ProjectRootsResult =
   | { readonly ok: true; readonly cancelled: boolean }
   | { readonly ok: false; readonly message: string };
 
-export type QuickCommandResult =
-  | { readonly ok: true; readonly command: string }
+export type CommandsResult =
+  | { readonly ok: true; readonly commands: TerminalCommands }
   | { readonly ok: false; readonly message: string };
 
 /** Same shape as `EditorOption`, for the terminal emulators found on this machine. */
@@ -222,10 +223,9 @@ export const IPC = {
   removeProjectRoot: 'boxwarden:remove-project-root',
   listTerminals: 'boxwarden:list-terminals',
   openTerminal: 'boxwarden:open-terminal',
-  getStartupCommands: 'boxwarden:get-startup-commands',
-  setStartupCommand: 'boxwarden:set-startup-command',
-  getQuickCommand: 'boxwarden:get-quick-command',
-  setQuickCommand: 'boxwarden:set-quick-command',
+  getCommands: 'boxwarden:get-commands',
+  setGlobalCommands: 'boxwarden:set-global-commands',
+  setContainerCommands: 'boxwarden:set-container-commands',
   containerActivity: 'boxwarden:container-activity',
   gitStatus: 'boxwarden:git-status',
   listBranches: 'boxwarden:list-branches',
@@ -363,50 +363,53 @@ export interface BoxwardenApi {
   listTerminals(): Promise<readonly TerminalOption[]>;
 
   /**
-   * Open a shell in a running container.
+   * Open a shell in a running container, optionally running one of the user's
+   * commands in it first.
    *
-   * The startup command is deliberately NOT a parameter. The renderer sends an
-   * id; the main process looks up its own copy of the container and its own
-   * copy of the command, exactly as `openInEditor` refuses to accept a host
-   * path and `openProject` refuses to accept a folder. What gets spawned is
-   * then a function of what the main process already trusted, not of what the
+   * The command text is deliberately NOT a parameter. The renderer sends ids;
+   * the main process looks up its own copy of the container and its own copy
+   * of the command, exactly as `openInEditor` refuses to accept a host path
+   * and `openProject` refuses to accept a folder. What gets spawned is then a
+   * function of what the main process already trusted, not of what the
    * message contained.
    */
   openTerminal(
     id: ContainerId,
     terminalId: TerminalId,
     /**
-     * `'quick-command'` runs the stored quick command before handing over the
-     * shell. A closed selector, not data: it chooses between two things the
-     * main process already holds, and anything unrecognised is the plain shell.
+     * Run one of the user's commands before handing over the shell. An ID and
+     * not the command: the main process looks it up in its own stored lists,
+     * this container's and then the global one, and refuses an id that is in
+     * neither.
      */
-    mode?: TerminalLaunchMode,
+    commandId?: string,
   ): Promise<OpenTerminalResult>;
 
-  /** Keyed by `containerSettingsKey`, so the renderer can look one up per card. */
-  getStartupCommands(): Promise<Readonly<Record<string, string>>>;
+  /**
+   * The commands a card can launch a terminal into: the global list, and each
+   * container's own keyed by `containerSettingsKey`. Read once: the main
+   * process holds the authoritative copy and the two setters below answer
+   * with the new state.
+   */
+  getCommands(): Promise<TerminalCommands>;
 
   /**
-   * Set or clear one container's startup command. An empty command clears it.
-   *
-   * The container is named by id and the KEY is derived in the main process, so
-   * a renderer cannot file a startup command against a folder it invented.
+   * Replace the global list. Its own verb because it writes a preference that
+   * outlives the call. The answer carries the
+   * lists as STORED (ids assigned, labels defaulted, capped), so the renderer
+   * shows what will actually run.
    */
-  setStartupCommand(id: ContainerId, command: string): Promise<ActionResult>;
+  setGlobalCommands(commands: readonly TerminalCommandDraft[]): Promise<CommandsResult>;
 
   /**
-   * What the quick-command button runs, for every container. `''` when the
-   * user has turned the button off; `claude` until they say otherwise.
+   * Replace one container's list. The container is named by id and the KEY is
+   * derived in the main process, so a renderer cannot file commands against a
+   * folder it invented.
    */
-  getQuickCommand(): Promise<string>;
-
-  /**
-   * Replace the quick command; an empty one turns the button off. Its own verb
-   * for the reason `setStartupCommand` is: it writes a preference that
-   * outlives the call. The answer carries the command as STORED (trimmed,
-   * capped), so the renderer shows what will actually run.
-   */
-  setQuickCommand(command: string): Promise<QuickCommandResult>;
+  setContainerCommands(
+    id: ContainerId,
+    commands: readonly TerminalCommandDraft[],
+  ): Promise<CommandsResult>;
 
   /**
    * ---- What is running inside ----

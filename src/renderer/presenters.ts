@@ -19,6 +19,7 @@ import type {
   BranchListing,
   ClaudeSession,
   ClaudeStatus,
+  CommandIconId,
   DevContainer,
   DockerEnvironment,
   EditorAttachment,
@@ -29,19 +30,22 @@ import type {
   SessionActivity,
   PortBinding,
   SshAgentState,
+  TerminalCommand,
+  TerminalCommandDraft,
   UpdateInstall,
   UpdateInstructions,
   UpdateStatus,
 } from '../models/index.js';
 import {
   AGENT_IDS,
+  COMMAND_ICONS,
+  COMMAND_PRESETS,
   agentName,
   attachedEditorsIn,
   branchSwitchBlockedReason,
   editorDisplayName,
   isWorking,
   projectName,
-  quickCommandName,
   shortCommit,
   treeBlockedReason,
 } from '../models/index.js';
@@ -218,25 +222,94 @@ export function terminalBlockedReason(
     : `${terminalName} was not found on this machine.`;
 }
 
+/** One command button on a card, ready to draw. */
+export interface CommandButton {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: CommandIconId;
+  /** True for a command that is on every container, which the card marks. */
+  readonly global: boolean;
+  readonly title: string;
+}
+
 /**
- * The quick-command button beside Terminal, or undefined when there is no
- * command to run and so no button to draw.
+ * The command buttons for one card: the global commands, then its own.
  *
- * The label is the program's name and the tooltip is the whole command: the
- * button has to be narrow enough to sit in a bar that never wraps, and a
- * button that runs something has to be able to say exactly what.
+ * Global first, so the commands a developer has everywhere sit in the same
+ * place on every card and the ones particular to a container follow them.
+ *
+ * The tooltip is the whole command, because a button that runs something has
+ * to be able to say exactly what; when a terminal cannot be opened it is the
+ * reason instead, the same one the Terminal button gives.
  */
-export function quickCommandAction(
-  quickCommand: string,
+export function commandButtons(
+  global: readonly TerminalCommand[],
+  own: readonly TerminalCommand[],
   terminalBlocked: string | undefined,
-): { readonly label: string; readonly title: string } | undefined {
-  const label = quickCommandName(quickCommand);
-  if (label === undefined) return undefined;
-  return {
-    label,
+): readonly CommandButton[] {
+  const present = (command: TerminalCommand, isGlobal: boolean): CommandButton => ({
+    id: command.id,
+    label: command.label,
+    icon: command.icon,
+    global: isGlobal,
     title:
       terminalBlocked ??
-      `Open a terminal in this container and run: ${quickCommand.trim()}. Change it in Preferences.`,
+      `Open a terminal and run: ${command.command}${isGlobal ? '\nGlobal command, on every container.' : ''}`,
+  });
+  return [
+    ...global.map((command) => present(command, true)),
+    ...own.map((command) => present(command, false)),
+  ];
+}
+
+/** The presets a list does not already hold, matched on the command they run. */
+export function unusedPresets(
+  commands: readonly TerminalCommand[],
+): readonly TerminalCommandDraft[] {
+  return COMMAND_PRESETS.filter(
+    (preset) => !commands.some((command) => command.command === preset.command),
+  );
+}
+
+const COMMAND_ICON_NAMES: Readonly<Record<CommandIconId, string>> = {
+  terminal: 'Terminal',
+  claude: 'Claude',
+  copilot: 'GitHub Copilot',
+  gemini: 'Gemini',
+  play: 'Play',
+  rocket: 'Rocket',
+  beaker: 'Beaker',
+  bug: 'Bug',
+  database: 'Database',
+  server: 'Server',
+  globe: 'Globe',
+  package: 'Package',
+  tools: 'Tools',
+  flame: 'Flame',
+  book: 'Book',
+  gear: 'Gear',
+};
+
+/** Every icon a command can carry, with the name a screen reader and a tooltip give it. */
+export function commandIconChoices(): readonly {
+  readonly icon: CommandIconId;
+  readonly name: string;
+}[] {
+  return COMMAND_ICONS.map((icon) => ({ icon, name: COMMAND_ICON_NAMES[icon] }));
+}
+
+/** The sentences that differ between the global editor and a container's. */
+export function commandEditorCopy(
+  scope: 'global' | 'container',
+  editing: boolean,
+): { readonly empty: string; readonly formLabel: string; readonly submit: string } {
+  return {
+    empty:
+      scope === 'global'
+        ? 'No global commands yet. One added here gets a button on every running container.'
+        : 'No commands for this container yet. One added here gets a button on this card only.',
+    formLabel: editing ? 'Edit command' : 'Add a command',
+    submit: editing ? 'Save' : 'Add command',
   };
 }
 

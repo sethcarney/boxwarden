@@ -70,7 +70,7 @@ export type TerminalInvocation =
  * quoting the invocation already implies.
  *
  * Only Windows Terminal needs one: `wt` reads `;` as a subcommand separator, so
- * a startup command containing one would be split into two `wt` subcommands
+ * a command containing one would be split into two `wt` subcommands
  * rather than reaching the container.
  */
 export type TerminalArgumentEscaping = 'windows-terminal';
@@ -116,13 +116,12 @@ export interface ContainerCli {
 }
 
 /**
- * ---- Startup commands ----
+ * ---- Command text ----
  *
- * A command run inside the container before the interactive shell, each time a
- * terminal opens. Persisted, so the parsing lives here beside
- * `parseEngineSelection` and `parseProjectRoots`: the file is on disk where a
- * user, an editor, or a half-finished write can reach it, and every function
- * below is total for that reason.
+ * The shell code a terminal runs inside a container. Persisted, so the parsing
+ * lives here beside `parseEngineSelection` and `parseProjectRoots`: the file
+ * is on disk where a user, an editor, or a half-finished write can reach it,
+ * and every function below is total for that reason.
  */
 
 /**
@@ -130,13 +129,13 @@ export interface ContainerCli {
  * file that is slow to read on every launch. Generous enough for a real
  * one-liner with a long path in it.
  */
-export const MAX_STARTUP_COMMAND_LENGTH = 2_000;
+export const MAX_COMMAND_LENGTH = 2_000;
 
 /**
- * Normalise a startup command, or reject it.
+ * Normalise a command's text, or reject it.
  *
- * `undefined` means "store nothing" — that is how the command is cleared, and
- * why a blank string is not an error.
+ * `undefined` means "there is no command here", which is why a blank string is
+ * not an error.
  *
  * NUL is stripped rather than rejected because it cannot survive the journey
  * anyway: it terminates the string at the exec boundary, so a command
@@ -149,111 +148,238 @@ export const MAX_STARTUP_COMMAND_LENGTH = 2_000;
  * inside the user's own container; containment is argv, not a denylist — see
  * `src/main/terminal/command.ts`.
  */
-export function normaliseStartupCommand(value: string): string | undefined {
+export function normaliseCommandText(value: string): string | undefined {
   const cleaned = value.replaceAll('\0', '').replaceAll('\r', '').trim();
   if (cleaned === '') return undefined;
-  return cleaned.slice(0, MAX_STARTUP_COMMAND_LENGTH);
+  return cleaned.slice(0, MAX_COMMAND_LENGTH);
 }
 
+// ---- Commands ----
+
 /**
- * Read the stored map, discarding anything unrecognised.
+ * A command a card can launch a terminal straight into: open the terminal, run
+ * this, then hand over the shell.
  *
- * Per-entry rather than all-or-nothing: one malformed command should cost the
- * user that command, not every other one in the file.
+ * They come in two scopes. A GLOBAL command is on every container (an agent
+ * CLI the developer uses everywhere); a CONTAINER command is on one (that
+ * project's dev server, its test watcher). Nothing is on by default: the
+ * presets below are an offer, one click each, and not a decision made for
+ * anybody.
  */
-export function parseStartupCommands(raw: unknown): Readonly<Record<string, string>> {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
-
-  const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (key === '' || typeof value !== 'string') continue;
-    const command = normaliseStartupCommand(value);
-    if (command !== undefined) out[key] = command;
-  }
-  return out;
+export interface TerminalCommand {
+  /** Assigned by the main process. The only thing the renderer sends to run one. */
+  readonly id: string;
+  /** What the button says. */
+  readonly label: string;
+  /** User-authored shell code, run inside the container. */
+  readonly command: string;
+  readonly icon: CommandIconId;
 }
-
-/** Set or clear one entry, returning a new map rather than mutating. */
-export function withStartupCommand(
-  commands: Readonly<Record<string, string>>,
-  key: string,
-  command: string,
-): Readonly<Record<string, string>> {
-  const normalised = normaliseStartupCommand(command);
-  if (normalised === undefined) {
-    // Removed, not stored as '': an empty entry is indistinguishable from a
-    // mistake, and the file would grow for every container the user ever typed
-    // into and cleared again.
-    const { [key]: _cleared, ...rest } = commands;
-    return rest;
-  }
-  return { ...commands, [key]: normalised };
-}
-
-// ---- The quick command ----
 
 /**
- * The second terminal button: one command, set once in Preferences, that every
- * card can launch straight into.
+ * What the renderer sends when the list changes: the same fields, with the id
+ * optional because a new command does not have one until the main process
+ * assigns it.
+ */
+export interface TerminalCommandDraft {
+  readonly id?: string;
+  readonly label: string;
+  readonly command: string;
+  readonly icon: CommandIconId;
+}
+
+/**
+ * The marks a command can carry. A closed set, so the preferences file names
+ * an icon rather than holding one, and so a hand-edited file cannot ask the
+ * renderer to draw something it does not have.
  *
- * Distinct from the startup command above in the two ways that matter. A
- * startup command is per container and runs EVERY time a terminal opens there;
- * the quick command is one global setting and runs only when its own button is
- * clicked. So "open a shell" and "open a shell already running claude" are two
- * buttons rather than one button with a setting to toggle between them.
+ * `terminal` is first because it is the fallback for anything unrecognised.
  */
-export const DEFAULT_QUICK_COMMAND = 'claude';
+export const COMMAND_ICONS = [
+  'terminal',
+  'claude',
+  'copilot',
+  'gemini',
+  'play',
+  'rocket',
+  'beaker',
+  'bug',
+  'database',
+  'server',
+  'globe',
+  'package',
+  'tools',
+  'flame',
+  'book',
+  'gear',
+] as const;
 
-/**
- * The stored quick command, where `''` means the user turned the button off.
- *
- * An absent or malformed value yields the default, while an empty string is
- * kept as empty: the same distinction `parseProjectRoots` draws between "never
- * customised" and "removed on purpose". Folding the two would bring the button
- * back on every launch for somebody who cleared it.
- */
-export function parseQuickCommand(raw: unknown): string {
-  if (typeof raw !== 'string') return DEFAULT_QUICK_COMMAND;
-  return normaliseStartupCommand(raw) ?? '';
+export type CommandIconId = (typeof COMMAND_ICONS)[number];
+
+export function parseCommandIcon(raw: unknown): CommandIconId {
+  return COMMAND_ICONS.find((icon) => icon === raw) ?? 'terminal';
 }
 
 /**
- * What a terminal should do once it is inside the container: hand over a shell,
- * or run the quick command first.
- *
- * A closed set, and the only thing the renderer says about it. WHICH command
- * the second arm runs is the main process's own stored copy, for the reason
- * `openTerminal` refuses a startup command: what gets spawned is a function of
- * what the main process already holds, never of what a message contained.
+ * Ready-made commands, offered as one-click additions and never added for the
+ * user. The agent CLIs are here because launching one is what the feature was
+ * asked for; each is that CLI's published executable name.
  */
-export type TerminalLaunchMode = 'shell' | 'quick-command';
+export const COMMAND_PRESETS: readonly TerminalCommandDraft[] = [
+  { label: 'Claude Code', command: 'claude', icon: 'claude' },
+  { label: 'Codex', command: 'codex', icon: 'terminal' },
+  { label: 'Gemini CLI', command: 'gemini', icon: 'gemini' },
+  { label: 'Copilot CLI', command: 'copilot', icon: 'copilot' },
+];
 
-/** Anything unrecognised is the plain shell, which runs nothing extra. */
-export function parseTerminalLaunchMode(raw: unknown): TerminalLaunchMode {
-  return raw === 'quick-command' ? 'quick-command' : 'shell';
+/** Per scope. A card has to draw them all, and a file has to stay a file. */
+export const MAX_COMMANDS_PER_SCOPE = 12;
+export const MAX_COMMAND_LABEL_LENGTH = 40;
+
+/** Global commands, and each container's own, keyed by `containerSettingsKey`. */
+export interface TerminalCommands {
+  readonly global: readonly TerminalCommand[];
+  readonly byContainer: Readonly<Record<string, readonly TerminalCommand[]>>;
 }
 
+export const NO_COMMANDS: TerminalCommands = { global: [], byContainer: {} };
+
+/** Ids are opaque keys; this is only what keeps one out of trouble in a file or a DOM id. */
+const COMMAND_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 /**
- * A short name for the quick command's button: the program it runs.
+ * A short name for a command: the program it runs.
  *
  * The first word that is not an environment assignment, without its directory,
- * so `FOO=1 /usr/local/bin/claude --continue` is "claude". Undefined when the
- * command is empty, which is how the button says it should not be drawn.
- *
- * It is a LABEL and nothing is launched from it, so a command it reads oddly
- * (`(cd x && make)`) costs an odd label; the full text is in the tooltip.
+ * so `FOO=1 /usr/local/bin/claude --continue` is "claude". It is the label a
+ * command gets when the user did not type one. Nothing is launched from it.
  */
-export function quickCommandName(command: string): string | undefined {
+export function commandName(command: string): string | undefined {
   const words = command
     .trim()
     .split(/\s+/)
     .filter((word) => word !== '');
   const program = words.find((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) ?? words[0];
   if (program === undefined) return undefined;
-  const base =
+  return (
     program
       .split('/')
       .filter((part) => part !== '')
-      .at(-1) ?? program;
-  return base.length > 24 ? `${base.slice(0, 23)}…` : base;
+      .at(-1) ?? program
+  );
+}
+
+/**
+ * One list of commands from anything: the preferences file, or what the
+ * renderer sent across the bridge. Both are untrusted in the same way.
+ *
+ * An entry with no command is dropped, since there is nothing for its button
+ * to do. A missing label becomes the program's name. A missing, malformed or
+ * repeated id is replaced with a fresh one from `makeId`, which is a parameter
+ * so this stays pure: the main process passes `randomUUID`, a test passes a
+ * counter.
+ */
+export function parseCommandList(raw: unknown, makeId: () => string): readonly TerminalCommand[] {
+  if (!Array.isArray(raw)) return [];
+
+  const out: TerminalCommand[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw as unknown[]) {
+    if (out.length >= MAX_COMMANDS_PER_SCOPE) break;
+    if (typeof entry !== 'object' || entry === null) continue;
+    const record = entry as Record<string, unknown>;
+
+    const command =
+      typeof record['command'] === 'string' ? normaliseCommandText(record['command']) : undefined;
+    if (command === undefined) continue;
+
+    const typed =
+      typeof record['label'] === 'string' ? record['label'].replace(/\s+/g, ' ').trim() : '';
+    const label = (typed === '' ? (commandName(command) ?? command) : typed).slice(
+      0,
+      MAX_COMMAND_LABEL_LENGTH,
+    );
+
+    const given = record['id'];
+    const id =
+      typeof given === 'string' && COMMAND_ID.test(given) && !seen.has(given) ? given : makeId();
+    seen.add(id);
+
+    out.push({ id, label, command, icon: parseCommandIcon(record['icon']) });
+  }
+  return out;
+}
+
+/** The whole stored shape. Anything malformed yields no commands, never a throw. */
+export function parseTerminalCommands(raw: unknown, makeId: () => string): TerminalCommands {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return NO_COMMANDS;
+  const record = raw as Record<string, unknown>;
+
+  const byContainer: Record<string, readonly TerminalCommand[]> = {};
+  const rawByContainer = record['byContainer'];
+  if (typeof rawByContainer === 'object' && rawByContainer !== null) {
+    for (const [key, value] of Object.entries(rawByContainer as Record<string, unknown>)) {
+      if (key === '') continue;
+      const list = parseCommandList(value, makeId);
+      if (list.length > 0) byContainer[key] = list;
+    }
+  }
+  return { global: parseCommandList(record['global'], makeId), byContainer };
+}
+
+/**
+ * Replace one container's commands. An empty list removes the key rather than
+ * storing it: the file should not grow for every container somebody once
+ * opened an editor on.
+ */
+export function withContainerCommands(
+  commands: TerminalCommands,
+  key: string,
+  list: readonly TerminalCommand[],
+): TerminalCommands {
+  const { [key]: _replaced, ...rest } = commands.byContainer;
+  return {
+    global: commands.global,
+    byContainer: list.length === 0 ? rest : { ...rest, [key]: list },
+  };
+}
+
+/**
+ * The command an id names for one container: its own, then the global ones.
+ *
+ * This is the lookup the main process runs before it spawns anything, so an id
+ * that belongs to ANOTHER container's list finds nothing here.
+ */
+export function findCommand(
+  commands: TerminalCommands,
+  key: string,
+  id: unknown,
+): TerminalCommand | undefined {
+  if (typeof id !== 'string') return undefined;
+  return (
+    (commands.byContainer[key] ?? []).find((command) => command.id === id) ??
+    commands.global.find((command) => command.id === id)
+  );
+}
+
+/**
+ * Add a draft to a list, or replace the entry it shares an id with. The
+ * renderer builds the next list with this and sends the whole of it; the main
+ * process parses what arrives regardless.
+ */
+export function upsertCommand(
+  list: readonly TerminalCommandDraft[],
+  draft: TerminalCommandDraft,
+): readonly TerminalCommandDraft[] {
+  if (draft.id === undefined || !list.some((entry) => entry.id === draft.id)) {
+    return [...list, draft];
+  }
+  return list.map((entry) => (entry.id === draft.id ? draft : entry));
+}
+
+export function removeCommand(
+  list: readonly TerminalCommandDraft[],
+  id: string,
+): readonly TerminalCommandDraft[] {
+  return list.filter((entry) => entry.id !== id);
 }

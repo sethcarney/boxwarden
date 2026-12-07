@@ -28,9 +28,11 @@ unblocks the most.
 - **Open a terminal** in a running container, via `docker exec -it` in the
   user's own emulator, with a **Copy command** fallback. Twelve emulators
   across macOS, Linux and Windows, selected on the Preferences screen.
-- A per-container **startup command**, run inside the container before the
-  interactive shell. Persisted in `preferences.json` under the host folder, so a
-  rebuild does not lose it.
+- **Command buttons**: a terminal that opens already running something, then
+  hands over the shell. Global ones on every card and a container's own, each
+  with an icon, with one-click presets for the common agent CLIs and nothing
+  added by default. Persisted in `preferences.json`; a container's are filed
+  under the host folder, so a rebuild does not lose them.
 - Recovers the **WSL distribution** from bind-mount sources, so a path inside a
   distro is not displayed as a native Linux path.
 - A diagnostics screen naming every socket that was tried and why each failed.
@@ -89,7 +91,7 @@ things this document spent its first several revisions listing as unproven:
   records observed behaviour rather than an assumption.
 - Editor binary resolution against real installs.
 - `docker exec` landing an interactive shell in the container, as the container's
-  `remoteUser` and in its workspace folder, with the startup command running
+  `remoteUser` and in its workspace folder, with a command running
   first — in real emulators on all three platforms, `wt.exe` and the AppleScript
   pair included.
 - Claude Code presence and attached-editor detection against real process
@@ -430,10 +432,12 @@ plumbing the backend does not have yet.
   emulators; anything else needs a table entry. An explicit-path override
   (`BOXWARDEN_TERMINAL`) would close that without a code change, and the
   discovery type already has an `explicit-path` arm for it.
-- **Startup command history.** One command per container, overwritten in place.
-  No previous values, no per-project defaults, and no way to edit one from rows
-  layout — the field is hidden there because a text input does not fit on a
-  single-line row.
+- **Commands cannot be reordered.** A new one goes to the end of its list, and
+  the only way to move one is to remove it and add it again. There is also no
+  way to hide a global command on one container.
+- **The command buttons have only been run against fixtures on Linux.** The
+  launch underneath them is the Terminal button's, which is verified on all
+  three platforms; the editor, the popover and the id lookup are new.
 - **App-level tests.** `App.tsx` — polling, the busy set, group fan-out — has
   no test of its own; the pieces it composes are covered individually.
 - **Accessibility.** No keyboard shortcuts, no focus management, no screen
@@ -481,7 +485,7 @@ Items completed since the first MVP pass, kept for the record:
 - ~~Compose grouping~~.
 - ~~Copy the URI as a fallback~~ — now a labelled pair, so a failed terminal
   offers **Copy command** through the same slot.
-- ~~Open a terminal in a container~~, with a per-container startup command —
+- ~~Open a terminal in a container~~, with a per-container command —
   confirmed against real daemons and real emulators on all three platforms,
   including the two that have no CLI and are driven by AppleScript.
 - ~~Claude Code presence~~ and ~~attached-editor detection~~, from one

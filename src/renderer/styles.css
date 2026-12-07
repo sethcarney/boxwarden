@@ -135,11 +135,9 @@ code {
 :root {
   --gutter: 18px;
   --gap: 10px;
-  /* Below this a card cannot hold its two paths and its buttons, so the grid
-     stops trying to fit another column. It was 350px for three buttons; the
-     quick command is a fourth, and at 350 the primary label gave way to an
-     ellipsis on every card rather than only on the crowded ones. */
-  --card-min: 420px;
+  /* Below this a card cannot hold its two paths and three buttons, so the grid
+     stops trying to fit another column. */
+  --card-min: 350px;
 }
 
 .app {
@@ -883,48 +881,6 @@ button.warn:hover:not(:disabled) {
   color: var(--text-dim);
 }
 
-/*
- * The startup command reads as an editable line of the card's metadata rather
- * than as a form control: no border until it is hovered or focused, and the
- * same monospace as the folder and image above it. It IS a shell command, and
- * typing one into something that looks like a text box invites prose.
- */
-.startup-command {
-  width: 100%;
-  font: inherit;
-  color: var(--text);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  padding: 1px 4px;
-  margin: -1px -4px;
-}
-
-.startup-command::placeholder {
-  color: var(--text-dim);
-  font-style: italic;
-  font-family: ui-sans-serif, system-ui, sans-serif;
-}
-
-.startup-command:hover:not(:disabled) {
-  border-color: var(--border);
-}
-
-.startup-command:focus {
-  outline: none;
-  border-color: var(--accent);
-  background: var(--bg);
-}
-
-.startup-command:disabled {
-  opacity: 0.5;
-}
-
-.port-unpublished {
-  opacity: 0.6;
-  border-style: dashed;
-}
-
 .card-actions {
   display: flex;
   flex-wrap: wrap;
@@ -957,15 +913,8 @@ button.warn:hover:not(:disabled) {
   font-size: 10px;
 }
 
-/*
- * `.meta-startup` joins the image and the ports here: rows mode is one LINE per
- * container, and a text input on it would be both unreachable and the widest
- * thing in the row. The Terminal button still works — it runs whatever command
- * is stored — and editing that command is a job for grid or list mode.
- */
 .list[data-layout='rows'] .card-meta dt,
 .list[data-layout='rows'] .meta-image,
-.list[data-layout='rows'] .meta-startup,
 .list[data-layout='rows'] .meta-ports {
   display: none;
 }
@@ -1193,7 +1142,7 @@ select {
 /* Inside a grid, a project's services get columns of their own. Narrower than
    the top-level cards because they sit inside a frame with its own padding. */
 .list[data-layout='grid'] .group-body {
-  grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--card-min) - 10px), 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
 }
 
 /* Nested cards drop their own frame so the group's frame is the only one. */
@@ -2190,9 +2139,10 @@ select {
     'head'
     'chips'
     'meta'
+    'commands'
     'note'
     'actions';
-  grid-template-rows: auto auto auto auto 1fr;
+  grid-template-rows: auto auto auto auto auto 1fr;
   border-radius: 13px;
   padding: 14px 16px;
   box-shadow: var(--shadow);
@@ -2344,7 +2294,8 @@ select {
  * card, above it and right-aligned, flipping below when there is no room.
  */
 .card-menu,
-.card-confirm {
+.card-confirm,
+.card-commands-editor {
   position: fixed;
   inset: auto;
   margin: 6px 0;
@@ -2413,12 +2364,242 @@ select {
   gap: 8px;
 }
 
+/* ---------- commands ---------- */
+
+/*
+ * The user's commands: a strip of its own above the action bar. It WRAPS,
+ * which the action bar must not, because the number of buttons here is the
+ * user's to choose.
+ */
+.card-commands {
+  grid-area: commands;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 12px;
+}
+
+.command {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  font-size: 12px;
+  border-radius: 999px;
+  max-width: 100%;
+}
+
+.command-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-glyph {
+  flex: none;
+  color: var(--text-dim);
+}
+
+/* The products keep their own colour, as the agent badges do. */
+.command-glyph-claude {
+  color: var(--claude);
+}
+
+/* "On every container". Small and dim: it qualifies the button, and the
+   tooltip is where it is said in words. */
+.command-scope {
+  flex: none;
+  color: var(--text-dim);
+  opacity: 0.8;
+}
+
+/* The way in to the editor is quieter than the commands it sits beside. */
+.command-edit {
+  border-style: dashed;
+  color: var(--text-dim);
+  background: none;
+}
+
+.command-edit:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.card-commands-editor {
+  width: 420px;
+  max-width: calc(100vw - 24px);
+  padding: 14px;
+}
+
+.card-commands-editor h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.command-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.command-intro {
+  margin: 0 0 12px;
+  max-width: 62ch;
+}
+
+.command-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.command-empty {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.command-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.command-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, auto) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid var(--hairline);
+  font-size: 12.5px;
+}
+
+.command-row:first-child {
+  border-top: none;
+}
+
+.command-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.command-row-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.command-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.command-presets-label {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-right: 2px;
+}
+
+.command-preset {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  font-size: 12px;
+  border-radius: 999px;
+  border-style: dashed;
+}
+
+.command-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.command-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.command-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: none;
+  border-color: transparent;
+}
+
+.command-icon-on {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+
+.command-icon-on .command-glyph {
+  color: var(--text);
+}
+
+.command-fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12.5px;
+}
+
+.command-fields label {
+  color: var(--text-dim);
+}
+
+.command-fields input {
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+.command-fields input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.command-fields .command-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.command-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* ---------- rows: one container per line ---------- */
 .list[data-layout='rows'] .card {
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto auto;
   grid-template-areas:
-    'head chips actions'
-    'meta meta actions';
+    'head chips commands actions'
+    'meta meta commands actions';
   grid-template-rows: auto auto;
   align-items: center;
   gap: 2px 12px;
@@ -2448,10 +2629,30 @@ select {
 
 .list[data-layout='rows'] .card-meta dt,
 .list[data-layout='rows'] .meta-image,
-.list[data-layout='rows'] .meta-startup,
 .list[data-layout='rows'] .meta-ports,
 .list[data-layout='rows'] .card-note {
   display: none;
+}
+
+/* One line per container, so a command is its mark alone; the label stays in
+   the DOM as the button's name and in its tooltip. */
+.list[data-layout='rows'] .card-commands {
+  flex-wrap: nowrap;
+  align-self: center;
+  padding: 0;
+  gap: 4px;
+}
+
+.list[data-layout='rows'] .command {
+  padding: 4px 7px;
+}
+
+.list[data-layout='rows'] .command-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .list[data-layout='rows'] .card-actions {
@@ -2539,35 +2740,6 @@ select {
   font-size: 12px;
 }
 
-/*
- * Monospace because it is a shell command, and bordered (unlike the card's
- * startup field, which poses as a line of metadata) because here it is the
- * only control in its row and has to look like somewhere to type.
- */
-.quick-command-field {
-  flex: 0 1 260px;
-}
-
-.quick-command-input {
-  width: 100%;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 5px 8px;
-}
-
-.quick-command-input::placeholder {
-  color: var(--text-dim);
-}
-
-.quick-command-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .pref select {
   min-width: 190px;
   font-size: 12.5px;
@@ -2650,6 +2822,7 @@ select {
       'head'
       'chips'
       'meta'
+      'commands'
       'actions';
   }
 

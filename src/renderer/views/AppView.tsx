@@ -119,8 +119,8 @@ export function AppView({ vm }: Props) {
               terminalId={terminals.terminalId}
               showTerminalPicker={terminals.anyAvailable}
               onChooseTerminal={terminals.chooseTerminal}
-              quickCommand={terminals.quickCommand}
-              onChangeQuickCommand={terminals.setQuickCommand}
+              globalCommands={terminals.globalCommands}
+              onChangeGlobalCommands={terminals.setGlobalCommands}
             />
           ) : (
             <ContainersView vm={vm} />

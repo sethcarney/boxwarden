@@ -5,7 +5,6 @@ import type {
   EditorId,
   EngineSelection,
   TerminalId,
-  TerminalLaunchMode,
 } from '../../models/index.js';
 import type { ActionResult, BoxwardenApi, DiscoverySnapshot } from '../../shared/ipc.js';
 import { canStart, canStop } from '../format.js';
@@ -31,7 +30,7 @@ export type LifecycleVerb =
   | 'kill'
   | 'open'
   | 'terminal'
-  | 'quick-command'
+  | 'command'
   | 'rebuild'
   | 'remove'
   | 'close-window';
@@ -107,10 +106,11 @@ export interface DiscoveryViewModel {
   /** Open a shell in the container. No-op when no terminal emulator was found. */
   readonly openTerminal: (container: DevContainer) => void;
   /**
-   * Open a terminal that runs the stored quick command. Here and not in
-   * `useTerminals` for the reason `openTerminal` is: it shares the busy set.
+   * Open a terminal that runs one of the user's commands, named by id. Here
+   * and not in `useTerminals` for the reason `openTerminal` is: it shares the
+   * busy set.
    */
-  readonly runQuickCommand: (container: DevContainer) => void;
+  readonly runCommand: (container: DevContainer, commandId: string) => void;
   readonly selectEngine: (selection: EngineSelection) => void;
 }
 
@@ -393,20 +393,15 @@ export function useDiscovery(
    * each other about whether anything is happening to it.
    */
   const launchTerminal = useCallback(
-    (container: DevContainer, mode: TerminalLaunchMode) => {
+    (container: DevContainer, commandId: string | undefined) => {
       if (api === undefined || terminalId === undefined) return;
-      const quick = mode === 'quick-command';
       void withBusy(
         [container],
-        quick ? 'quick-command' : 'terminal',
+        commandId === undefined ? 'terminal' : 'command',
         async (): Promise<ActionResult> => {
-          const result = await api.openTerminal(container.id, terminalId, mode);
+          const result = await api.openTerminal(container.id, terminalId, commandId);
           if (result.ok) {
-            showInfo(
-              quick
-                ? `Running the quick command in ${cardTitle(container)}…`
-                : `Opening a terminal in ${cardTitle(container)}…`,
-            );
+            showInfo(`Opening a terminal in ${cardTitle(container)}…`);
             return { ok: true };
           }
           rememberFallback(
@@ -423,19 +418,19 @@ export function useDiscovery(
 
   const openTerminal = useCallback(
     (container: DevContainer) => {
-      launchTerminal(container, 'shell');
+      launchTerminal(container, undefined);
     },
     [launchTerminal],
   );
 
   /**
-   * The same launch with one more line in the script. The renderer says WHICH
-   * of the two it wants and nothing about what the command is: the main
-   * process runs its own stored copy.
+   * The same launch with one more line in the script. The renderer names the
+   * command by ID and says nothing about what it is: the main process looks
+   * the id up in its own stored lists and runs that.
    */
-  const runQuickCommand = useCallback(
-    (container: DevContainer) => {
-      launchTerminal(container, 'quick-command');
+  const runCommand = useCallback(
+    (container: DevContainer, commandId: string) => {
+      launchTerminal(container, commandId);
     },
     [launchTerminal],
   );
@@ -521,7 +516,7 @@ export function useDiscovery(
     stopAll,
     open,
     openTerminal,
-    runQuickCommand,
+    runCommand,
     selectEngine,
   };
 }

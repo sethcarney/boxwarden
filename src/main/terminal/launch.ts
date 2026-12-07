@@ -8,7 +8,7 @@ import type { TerminalLaunch } from './command.js';
  *
  *   - `spawn` with an argv ARRAY and never `shell: true`. What is being
  *     launched here is, by design, a command line containing user-authored
- *     shell code — the container's startup command. That code is meant to run
+ *     shell code — the container's command. That code is meant to run
  *     inside the container, and `shell: true` would run a copy of it on the
  *     host first. Through argv it is inert data the whole way down.
  *

@@ -114,7 +114,7 @@ genuinely differ:
 | `useDiscovery`    | snapshot, busy set, lifecycle verbs (start/stop/kill/rebuild), open/terminal, engine choice | polled every 5s            |
 | `useProjects`     | scan, roots, unbuilt/built partition                                                        | on open, on ask            |
 | `useEditors`      | installed editors, the chosen one                                                           | read once                  |
-| `useTerminals`    | installed emulators, the chosen one, startup commands                                       | read once                  |
+| `useTerminals`    | installed emulators, the chosen one, the command lists                                      | read once                  |
 | `useNotices`      | the message bar and the copyable fallback                                                   | event-driven               |
 | `useClaudeStatus` | Claude Code presence per container                                                          | polled every 15s           |
 | `useGitStatus`    | the branch each workspace folder is on                                                      | polled every 30s           |
@@ -135,7 +135,7 @@ Four conventions hold this together:
   terminal sit in `useDiscovery` because they share the busy set — the poll, the
   busy set and the lifecycle verbs are one state machine, and splitting them
   lets a stop land on top of a refresh and get overwritten with pre-stop state.
-  `useTerminals` owns the emulator list and the startup commands but NOT
+  `useTerminals` owns the emulator list and the command lists but NOT
   `openTerminal`, for exactly that reason: two busy sets would let one re-enable
   a button the other still considers busy. The busy set holds `{id, verb}`
   CLAIMS, compared by identity when released, because two actions can
@@ -153,7 +153,7 @@ Four conventions hold this together:
   is an arm of `UpdateStatus` instead, so it renders where the answer would
   have.
 
-**The IPC surface is thirty narrow verbs**, see `src/shared/ipc.ts`, all
+**The IPC surface is twenty-nine narrow verbs**, see `src/shared/ipc.ts`, all
 declared as a `BoxwardenApi` interface consumed by the renderer without
 importing Electron. They fall into three groups by cadence:
 
@@ -176,8 +176,7 @@ importing Electron. They fall into three groups by cadence:
   process no other verb can, which is the bar the terminal verbs cleared; see
   "Closing the editor window".
 - **Terminals, read once then on demand**: `listTerminals`, `openTerminal`,
-  `getStartupCommands`, `setStartupCommand`, `getQuickCommand`,
-  `setQuickCommand`.
+  `getCommands`, `setGlobalCommands`, `setContainerCommands`.
 - **Container processes, polled every 15s**: `containerActivity` — Claude Code
   presence and attached editors, from one `top` each.
 - **The host's checkouts, polled every 30s**: `gitStatus`.
@@ -207,15 +206,14 @@ release check" below for what was wrong with it and what replaced it. Lifecycle 
 error crosses IPC as an opaque string with the real message buried.
 
 Every verb that acts on a container or a project takes an **ID**, and — apart
-from `updateStatus(force)` and `switchBranch`'s branch name, both discussed
-below — nothing else. The main process resolves the id against its own copy
+from `updateStatus(force)`, `switchBranch`'s branch name and the command lists
+the two command setters carry, all discussed below — nothing else. The main process resolves the id against its own copy
 from the last scan and never acts on renderer-supplied data. `openInEditor`
 briefly took a `mode` alongside its ids, and it is gone: not because it was
 unsafe, but because the thing it selected does not exist (see "Attached
 editors"). So: `openInEditor` will not take a host path,
-`openProject` will not take a folder, `openTerminal` will not take a startup
-command or a quick command — it reads its own stored copies, and the `mode` it
-does take is a closed selector between them (see "The quick command") — and
+`openProject` will not take a folder, `openTerminal` will not take a command's
+text, only the id of one the main process already holds (see "Commands"), and
 `claudeStatus` and `gitStatus` drop any id that is not in the last scan. `gitStatus` is the sharpest case of
 the id rule: what an id resolves to there is a path on the user's disk that the
 main process then opens.
@@ -522,7 +520,7 @@ true` versus `bash -ic true`, run in the container, is how the two are told
   taking the first would let a feature's `root` beat the developer's own config.
 - **The shell starts in the workspace folder.** `docker exec` starts in the
   image's `WorkingDir`, which is usually `/`, so the script `cd`s to
-  `workspaceFolder` first and the startup command therefore runs from there.
+  `workspaceFolder` first and a command therefore runs from there.
   It is a `cd` and NOT `docker exec -w` on purpose: `workspaceFolder`'s third
   source is the `/workspaces/<basename>` convention, i.e. a guess, and a `-w`
   at a path that does not exist makes the daemon refuse the exec — most
@@ -535,46 +533,65 @@ true` versus `bash -ic true`, run in the container, is how the two are told
   needs `create window with default profile command`, not `do script`.
 - **The quoting is the security boundary.** `posixQuote` and
   `appleScriptString` are pure, wrap rather than escape a denylist, and are
-  tested against a deliberately hostile startup command. `spawn` is never given
-  `shell: true` — the startup command is user-authored shell code meant to run
+  tested against a deliberately hostile command. `spawn` is never given
+  `shell: true` — a command is user-authored shell code meant to run
   _inside_ the container. The workspace folder goes through the same quoting for
   a different reason: the user did not write it, a container label did.
-- **Startup commands are keyed by `containerSettingsKey`**, i.e. the host folder
-  (plus container name for compose members), not the container id. A rebuild
-  changes the id, and a setting that evaporates on rebuild is worse than none.
-  They live in `preferences.json` beside the engine selection and scan roots.
 
-### The quick command
+### Commands
 
-A second button beside Terminal opens a terminal and runs one stored command in
-it (`claude` by default), then hands over the shell. It is the same launch as
-Terminal with one more line in the script, and the differences from the startup
-command are the design:
+A card can carry buttons that each open a terminal and run one stored command
+in it, then hand over the shell. It is the same launch as Terminal with one
+more line in the script. `src/models/terminal.ts` holds the model and its
+parsing, `useTerminals` the lists, `useCommandDraft` the add/edit form,
+`components/CommandEditor.tsx` the editor, and `commandButtons` in
+`presenters.ts` what a card draws.
 
-- **One global command, set on the Preferences screen.** A startup command is
-  per container and runs every time a terminal opens there; the quick command
-  runs only when its own button is clicked. It lives in `preferences.json` as
-  `quickCommand`.
-- **Absent means `claude`; `''` means off.** `parseQuickCommand` keeps the two
-  apart, the distinction `parseProjectRoots` draws. Folding them brings the
-  button back on every launch for somebody who cleared it. With no command the
-  button is not drawn at all, rather than drawn disabled.
-- **The renderer picks a MODE and never names the command.**
-  `openTerminal(id, terminalId, mode)` takes `'shell' | 'quick-command'`,
-  parsed by `parseTerminalLaunchMode`, where anything unrecognised is the plain
-  shell. Which command runs is the main process's own stored copy. This is the
-  `mode` argument `openInEditor` lost, and it is allowed back here because the
-  thing it selects exists.
-- **It runs AFTER the startup command and is not `exec`ed.** The startup
-  command is where the developer said the environment gets prepared. When the
-  program exits, or is not installed in the image, the window falls through to
-  the interactive shell instead of closing on the line that said why.
-- **`runQuickCommand` lives in `useDiscovery`, with its own `quick-command`
-  busy verb**, for the reason `openTerminal` does: one busy set per card.
-- **The label is the program's name** (`quickCommandName`: first word that is
-  not an environment assignment, without its directory) and the tooltip is the
-  whole command. The action bar never wraps, so `--card-min` grew from 350px to
-  420px to hold a fourth button without the primary label giving way.
+- **Two scopes, and nothing by default.** A GLOBAL command is on every
+  container and is edited on the Preferences screen; a CONTAINER command is on
+  one card and is edited from that card's `+` popover. Both are lists, so a
+  container can have several. `COMMAND_PRESETS` (Claude Code, Codex, Gemini
+  CLI, Copilot CLI) are one-click offers in the editor and are never added for
+  the user. There was a single global command defaulting to `claude` and it was
+  replaced: a default is a decision made for somebody.
+- **There is no Startup field any more.** A per-container command that ran on
+  every terminal open was the same thing as a container command with a button,
+  minus the choice of when to run it. `startupCommands` in `preferences.json`
+  is no longer read, and it was not migrated: nothing had shipped with it.
+- **The renderer names a command by ID and never by its text.**
+  `openTerminal(id, terminalId, commandId?)`: no id is the plain shell, and an
+  id is resolved by `findCommand` against the main process's own stored lists,
+  the container's own first and then the global ones. An id from another
+  container's list finds nothing, and an unknown id is refused with a message
+  rather than falling back to a bare shell.
+- **A change sends the WHOLE next list for one scope**, and the main process
+  parses it (`parseCommandList`) as it would a hand-edited file: commands
+  normalised, labels defaulted to the program's name, icons checked against
+  `COMMAND_ICONS`, and any missing, malformed or repeated id replaced.
+  `setContainerCommands` takes a container id and derives the key itself.
+- **State is the main process's answer, never the list that was sent.** A new
+  command has no id until the main process assigns one, and a button with no
+  id cannot run, so `useTerminals` applies nothing optimistically.
+- **Container commands are keyed by `containerSettingsKey`**, i.e. the host
+  folder (plus container name for compose members), not the container id. A
+  rebuild changes the id, and a setting that evaporates on rebuild is worse
+  than none. They live in `preferences.json` under `commands`.
+- **A command is not `exec`ed.** When the program exits, or is not installed
+  in the image, the window falls through to the interactive shell instead of
+  closing on the line that said why.
+- **`runCommand` lives in `useDiscovery`, with its own `command` busy verb**,
+  for the reason `openTerminal` does: one busy set per card.
+- **The buttons have a row of their own** (`.card-commands`), above the action
+  bar, and that row wraps. The action bar still never does, which is why the
+  commands are not in it: any number of them would push the menu button off.
+- **Global commands carry a small globe**, on the card and in the Preferences
+  list, and say so in the tooltip. The tooltip is always the whole command.
+- **Icons are a closed set of ids** (`COMMAND_ICONS`), so the preferences file
+  names an icon and never holds one. `CommandGlyph.tsx` is a
+  `Record<CommandIconId, …>`, so an id without a mark is a compile error.
+- **`useCommandDraft` is one form per editor, not a text box per command.**
+  Always-live inputs would save a half-typed command onto every card. It is
+  not composed into `useAppViewModel`: one instance lives with each editor.
 
 ### Compose grouping
 

@@ -7,7 +7,6 @@ import {
   VscMultipleWindows,
   VscPlay,
   VscTerminal,
-  VscTerminalCmd,
   VscTrash,
   VscVscode,
 } from 'react-icons/vsc';
@@ -31,22 +30,12 @@ import type { ButtonStyle } from '../view.js';
  * `docs/supply-chain.md`.
  */
 export type ActionIcon =
-  | 'open'
-  | 'focus'
-  | 'terminal'
-  | 'quick-command'
-  | 'start'
-  | 'stop'
-  | 'kill'
-  | 'remove'
-  | 'more'
-  | 'close';
+  'open' | 'focus' | 'terminal' | 'start' | 'stop' | 'kill' | 'remove' | 'more' | 'close';
 
 const ICONS: Readonly<Record<ActionIcon, IconType>> = {
   open: VscVscode,
   focus: VscMultipleWindows,
   terminal: VscTerminal,
-  'quick-command': VscTerminalCmd,
   start: VscPlay,
   stop: VscDebugStop,
   kill: VscCircleSlash,

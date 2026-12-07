@@ -10,8 +10,9 @@ import type {
   GitStatus,
   ProjectId,
   ProjectScan,
+  TerminalCommandDraft,
+  TerminalCommands,
   TerminalId,
-  TerminalLaunchMode,
   UpdateStatus,
 } from '../../models/index.js';
 import type {
@@ -22,8 +23,8 @@ import type {
   EditorOption,
   GitStatusMap,
   OpenInEditorResult,
+  CommandsResult,
   OpenTerminalResult,
-  QuickCommandResult,
   ProjectRootsResult,
   TerminalOption,
 } from '../../shared/ipc.js';
@@ -116,16 +117,13 @@ export interface FakeApi extends BoxwardenApi {
   readonly removeProjectRoot: Mock<(root: string) => Promise<ProjectRootsResult>>;
   readonly listTerminals: Mock<() => Promise<readonly TerminalOption[]>>;
   openTerminal: Mock<
-    (
-      id: ContainerId,
-      terminalId: TerminalId,
-      mode?: TerminalLaunchMode,
-    ) => Promise<OpenTerminalResult>
+    (id: ContainerId, terminalId: TerminalId, commandId?: string) => Promise<OpenTerminalResult>
   >;
-  readonly getStartupCommands: Mock<() => Promise<Readonly<Record<string, string>>>>;
-  setStartupCommand: Mock<(id: ContainerId, command: string) => Promise<ActionResult>>;
-  readonly getQuickCommand: Mock<() => Promise<string>>;
-  setQuickCommand: Mock<(command: string) => Promise<QuickCommandResult>>;
+  readonly getCommands: Mock<() => Promise<TerminalCommands>>;
+  setGlobalCommands: Mock<(commands: readonly TerminalCommandDraft[]) => Promise<CommandsResult>>;
+  setContainerCommands: Mock<
+    (id: ContainerId, commands: readonly TerminalCommandDraft[]) => Promise<CommandsResult>
+  >;
   readonly containerActivity: Mock<(ids: readonly ContainerId[]) => Promise<ContainerActivityMap>>;
   readonly gitStatus: Mock<(ids: readonly ContainerId[]) => Promise<GitStatusMap>>;
   readonly listBranches: Mock<(id: ContainerId) => Promise<BranchListing>>;
@@ -179,8 +177,7 @@ export interface FakeApiOptions {
   readonly editors?: readonly EditorOption[];
   readonly scan?: ProjectScan;
   readonly terminals?: readonly TerminalOption[];
-  readonly startupCommands?: Readonly<Record<string, string>>;
-  readonly quickCommand?: string;
+  readonly commands?: TerminalCommands;
   /**
    * What `claudeStatus` answers for every id it is asked about. A single value
    * rather than a map because the tests care about the arm, not about which
@@ -209,7 +206,7 @@ export function fakeApi(options: FakeApiOptions = {}): FakeApi {
   const terminals = options.terminals ?? [
     { id: 'gnome-terminal', displayName: 'GNOME Terminal', available: true },
   ];
-  const startupCommands = options.startupCommands ?? {};
+  const commands = options.commands ?? { global: [], byContainer: {} };
   const claude = options.claude ?? { kind: 'none' };
   const editor = options.editor ?? { kind: 'none' };
   const git = options.git ?? { kind: 'branch', branch: 'main' };
@@ -261,26 +258,17 @@ export function fakeApi(options: FakeApiOptions = {}): FakeApi {
       Promise.resolve(terminals),
     ),
     openTerminal: vi.fn<
-      (
-        id: ContainerId,
-        terminalId: TerminalId,
-        mode?: TerminalLaunchMode,
-      ) => Promise<OpenTerminalResult>
+      (id: ContainerId, terminalId: TerminalId, commandId?: string) => Promise<OpenTerminalResult>
     >(() =>
       Promise.resolve({ ok: true, terminalId: 'gnome-terminal', command: "'docker' 'exec'" }),
     ),
-    getStartupCommands: vi.fn<() => Promise<Readonly<Record<string, string>>>>(() =>
-      Promise.resolve(startupCommands),
+    getCommands: vi.fn<() => Promise<TerminalCommands>>(() => Promise.resolve(commands)),
+    setGlobalCommands: vi.fn<(next: readonly TerminalCommandDraft[]) => Promise<CommandsResult>>(
+      () => Promise.resolve({ ok: true, commands }),
     ),
-    setStartupCommand: vi.fn<(id: ContainerId, command: string) => Promise<ActionResult>>(() =>
-      Promise.resolve({ ok: true }),
-    ),
-    getQuickCommand: vi.fn<() => Promise<string>>(() =>
-      Promise.resolve(options.quickCommand ?? 'claude'),
-    ),
-    setQuickCommand: vi.fn<(command: string) => Promise<QuickCommandResult>>((command) =>
-      Promise.resolve({ ok: true, command: command.trim() }),
-    ),
+    setContainerCommands: vi.fn<
+      (id: ContainerId, next: readonly TerminalCommandDraft[]) => Promise<CommandsResult>
+    >(() => Promise.resolve({ ok: true, commands })),
     containerActivity: vi.fn<(ids: readonly ContainerId[]) => Promise<ContainerActivityMap>>(
       (ids) => Promise.resolve(Object.fromEntries(ids.map((id) => [id, { claude, editor }]))),
     ),
