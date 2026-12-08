@@ -151,7 +151,7 @@
     // 1.2.10 (current latest) rather than the 1.2.8 floor to pick up the ALSA
     // and desktop-init fixes that landed after it.
     // ---------------------------------------------------------------------
-    "ghcr.io/devcontainers/features/desktop-lite:1.2.10": {
+    "ghcr.io/devcontainers/features/desktop-lite:1.2.11": {
       "password": "vscode",
       "webPort": "6080",
       "vncPort": "5901"
