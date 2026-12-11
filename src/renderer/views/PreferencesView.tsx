@@ -1,11 +1,5 @@
-import type {
-  EditorId,
-  TerminalCommand,
-  TerminalCommandDraft,
-  TerminalId,
-} from '../../models/index.js';
+import type { EditorId, TerminalId } from '../../models/index.js';
 import type { EditorOption, TerminalOption } from '../../shared/ipc.js';
-import { CommandEditor } from '../components/CommandEditor.js';
 import { ViewPicker } from '../components/ViewPicker.js';
 import type { ButtonStyle, ViewPreferences } from '../view.js';
 import { BUTTON_STYLES } from '../view.js';
@@ -20,8 +14,6 @@ interface Props {
   readonly terminalId: TerminalId | undefined;
   readonly showTerminalPicker: boolean;
   readonly onChooseTerminal: (id: TerminalId) => void;
-  readonly globalCommands: readonly TerminalCommand[];
-  readonly onChangeGlobalCommands: (commands: readonly TerminalCommandDraft[]) => void;
 }
 
 const BUTTON_LABELS: Record<ButtonStyle, { readonly label: string; readonly hint: string }> = {
@@ -33,7 +25,11 @@ const BUTTON_LABELS: Record<ButtonStyle, { readonly label: string; readonly hint
 };
 
 /**
- * The things chosen once and then left alone.
+ * How boxwarden looks and which tools it opens: taste, not behaviour.
+ *
+ * What the app DOES, which features are on, what it runs and whether it
+ * updates, is the Settings screen. The two were one page, and a theme picker
+ * sat above a switch that decides whether a shell command runs on the host.
  *
  * They were spread across a footer bar, where "which editor" sat beside "how
  * long ago was the scan" as though the two were the same kind of fact. A
@@ -54,8 +50,6 @@ export function PreferencesView({
   terminalId,
   showTerminalPicker,
   onChooseTerminal,
-  globalCommands,
-  onChangeGlobalCommands,
 }: Props) {
   return (
     <div className="prefs">
@@ -148,16 +142,6 @@ export function PreferencesView({
             </label>
           </div>
         )}
-      </section>
-
-      <section className="panel" aria-label="Commands">
-        <h2>Commands</h2>
-        <p className="pref-hint command-intro">
-          A command is a button that opens a terminal in a container and runs something in it, then
-          leaves you in the shell. The ones here are global: every running container gets them,
-          marked with a globe. Commands for a single container are added from its card.
-        </p>
-        <CommandEditor scope="global" commands={globalCommands} onChange={onChangeGlobalCommands} />
       </section>
     </div>
   );

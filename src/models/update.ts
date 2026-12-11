@@ -65,6 +65,19 @@ export const UPDATE_REPOSITORY = { owner: 'sethcarney', repo: 'boxwarden' } as c
 export const LATEST_RELEASE_API_URL = `https://api.github.com/repos/${UPDATE_REPOSITORY.owner}/${UPDATE_REPOSITORY.repo}/releases/latest`;
 
 /**
+ * The release LIST, asked only by somebody who opted in to prereleases.
+ *
+ * `/releases/latest` cannot answer for them: it excludes prereleases by
+ * definition. The list is newest-created first and holds drafts for a caller
+ * with push access, which an unauthenticated request is not; `parseRelease`
+ * refuses a draft regardless. Thirty is far more than the distance between two
+ * stable releases here, and the newest is chosen by VERSION, not by position:
+ * a patch to an old line published yesterday must not outrank last week's
+ * release candidate for the next one.
+ */
+export const RELEASES_API_URL = `https://api.github.com/repos/${UPDATE_REPOSITORY.owner}/${UPDATE_REPOSITORY.repo}/releases?per_page=30`;
+
+/**
  * Every URL taken out of the API response has to start with this.
  *
  * The response is network data. It reaches the UI as links the user is being
@@ -198,6 +211,18 @@ export interface Release {
   readonly url: string;
   readonly publishedAt?: Date;
   readonly assets: readonly ReleaseAsset[];
+  /**
+   * Present, and true, for a prerelease: one GitHub marks as such, or one
+   * whose version carries a prerelease part. An absent key is a stable
+   * release. It is remembered with the release so that turning prereleases
+   * back OFF stops offering one that was already found.
+   */
+  readonly prerelease?: true;
+}
+
+/** Whether a version string is a prerelease by semver's own rule: it has a `-part`. */
+export function isPrereleaseVersion(version: string): boolean {
+  return (parseVersion(version)?.prerelease.length ?? 0) > 0;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -218,17 +243,24 @@ function trustedUrl(value: unknown): string | undefined {
  * same status code as a release. Undefined means "nothing usable here", which
  * the caller reports as a failed check rather than as "you are up to date".
  *
- * Drafts and prereleases are refused even though `/releases/latest` already
- * excludes them — the two-line check costs nothing and the day somebody
- * switches this to `/releases` is the day it matters.
+ * A draft is ALWAYS refused. A prerelease is refused unless the caller says
+ * the user opted in, and the refusal reads the version as well as GitHub's
+ * flag: a `1.0.0-rc.1` somebody forgot to tick the box on is still not a
+ * stable release.
  */
-export function parseRelease(payload: unknown): Release | undefined {
+export function parseRelease(
+  payload: unknown,
+  options: { readonly allowPrerelease?: boolean } = {},
+): Release | undefined {
   const record = asRecord(payload);
   if (record === undefined) return undefined;
-  if (record['draft'] === true || record['prerelease'] === true) return undefined;
+  if (record['draft'] === true) return undefined;
 
   const tag = record['tag_name'];
   if (typeof tag !== 'string' || parseVersion(tag) === undefined) return undefined;
+
+  const prerelease = record['prerelease'] === true || isPrereleaseVersion(tag);
+  if (prerelease && options.allowPrerelease !== true) return undefined;
 
   const url = trustedUrl(record['html_url']);
   if (url === undefined) return undefined;
@@ -242,7 +274,28 @@ export function parseRelease(payload: unknown): Release | undefined {
     url,
     ...(publishedAt === undefined ? {} : { publishedAt }),
     assets: Array.isArray(rawAssets) ? rawAssets.flatMap(parseAsset) : [],
+    ...(prerelease ? { prerelease: true as const } : {}),
   };
+}
+
+/**
+ * The newest release in a `/releases` listing, prereleases included.
+ *
+ * Undefined for anything that is not an array, which the caller reports as a
+ * failed check. An array with nothing usable in it answers `null`: the
+ * repository has published nothing this copy could install, which is "you are
+ * current" and not a failure. One malformed entry drops itself, not the list.
+ */
+export function parseReleaseList(payload: unknown): Release | null | undefined {
+  if (!Array.isArray(payload)) return undefined;
+
+  let newest: Release | null = null;
+  for (const entry of payload) {
+    const release = parseRelease(entry, { allowPrerelease: true });
+    if (release === undefined) continue;
+    if (newest === null || isNewerVersion(release.version, newest.version)) newest = release;
+  }
+  return newest;
 }
 
 /**
@@ -280,6 +333,11 @@ export function parseStoredRelease(raw: unknown): Release | undefined {
     assets: Array.isArray(rawAssets)
       ? rawAssets.flatMap((value) => parseAssetWith(value, 'url'))
       : [],
+    // Re-derived from the version as well as read back, so a hand-edited file
+    // cannot launder a prerelease into a stable release by deleting a key.
+    ...(record['prerelease'] === true || isPrereleaseVersion(tag)
+      ? { prerelease: true as const }
+      : {}),
   };
 }
 
@@ -592,6 +650,13 @@ export interface UpdateStatus {
   readonly checkedAt?: Date;
   readonly outcome: UpdateOutcome;
   /**
+   * Whether the user opted in to prerelease versions. Carried on the status,
+   * on every arm, because the status is what the Settings switch renders from:
+   * the main process holds the preference and the renderer is told, never
+   * asked. Absent means off.
+   */
+  readonly prereleases?: boolean;
+  /**
    * Present only when this copy can install the update itself AND one is on
    * offer. An absent key is the answer for a Mac, a deb and a development
    * build: the link and the steps are the whole path there.
@@ -612,6 +677,8 @@ export interface UpdateFacts {
   readonly release: Release | undefined;
   /** The version the user last said "not now" to. */
   readonly dismissedVersion?: string;
+  /** The user opted in to prereleases. Off unless true. */
+  readonly allowPrerelease?: boolean;
 }
 
 /**
@@ -624,6 +691,13 @@ export function foldUpdateStatus(facts: UpdateFacts, checkedAt: Date): UpdateSta
   const base = { currentVersion: facts.currentVersion, checkedAt };
 
   if (facts.release === undefined || !isNewerVersion(facts.release.version, facts.currentVersion)) {
+    return { ...base, outcome: { kind: 'current' } };
+  }
+
+  // A prerelease remembered from when the user had opted in, and they have
+  // since opted out. It is not offered. The switch forces a fresh check, so
+  // this only has to hold until that answers.
+  if (facts.release.prerelease === true && facts.allowPrerelease !== true) {
     return { ...base, outcome: { kind: 'current' } };
   }
 
@@ -672,6 +746,11 @@ export interface UpdatePreferences {
    * than checked.
    */
   readonly enabled: boolean;
+  /**
+   * Whether release candidates and betas count as updates. Defaults to OFF:
+   * a prerelease is a build its author is not yet willing to call a release.
+   */
+  readonly prereleases: boolean;
   /** The version the user said "not now" to. Cleared when a newer one appears. */
   readonly dismissedVersion?: string;
   /** When GitHub was last asked. Persisted, so "daily" survives a restart. */
@@ -684,7 +763,10 @@ export interface UpdatePreferences {
   readonly lastRelease?: Release;
 }
 
-export const DEFAULT_UPDATE_PREFERENCES: UpdatePreferences = { enabled: true };
+export const DEFAULT_UPDATE_PREFERENCES: UpdatePreferences = {
+  enabled: true,
+  prereleases: false,
+};
 
 /**
  * Read the block out of preferences.json.
@@ -707,6 +789,8 @@ export function parseUpdatePreferences(raw: unknown): UpdatePreferences {
     // Only an explicit `false` turns it off, so a file written by an older
     // build — which has no such key — keeps the default.
     enabled: record['enabled'] !== false,
+    // The mirror image: only an explicit `true` turns it ON.
+    prereleases: record['prereleases'] === true,
     ...(typeof dismissedVersion === 'string' && parseVersion(dismissedVersion) !== undefined
       ? { dismissedVersion: normaliseVersion(dismissedVersion) }
       : {}),

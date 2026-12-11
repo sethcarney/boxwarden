@@ -7,6 +7,7 @@ import {
   ALL_ENGINES,
   DEFAULT_UPDATE_PREFERENCES,
   parseEngineSelection,
+  parsePlainRepositories,
   parseProjectRoots,
   NO_COMMANDS,
   parseTerminalCommands,
@@ -37,6 +38,12 @@ export interface Preferences {
    * rather than assigning undefined.
    */
   readonly projectRoots?: readonly string[];
+  /**
+   * Whether the project scan also lists git checkouts with no dev container.
+   * Off by default. Here and not in `localStorage` because the MAIN process
+   * decides from it what the walk collects.
+   */
+  readonly plainRepositories: boolean;
   /** The commands a card can launch a terminal into: global, and per container. */
   readonly commands: TerminalCommands;
   /**
@@ -54,6 +61,7 @@ export interface Preferences {
 
 export const DEFAULT_PREFERENCES: Preferences = {
   engineSelection: ALL_ENGINES,
+  plainRepositories: false,
   commands: NO_COMMANDS,
   updates: DEFAULT_UPDATE_PREFERENCES,
 };
@@ -75,6 +83,7 @@ export async function loadPreferences(path: string): Promise<Preferences> {
     const projectRoots = parseProjectRoots(record['projectRoots']);
     return {
       engineSelection: parseEngineSelection(record['engineSelection']),
+      plainRepositories: parsePlainRepositories(record['plainRepositories']),
       commands: parseTerminalCommands(record['commands'], randomUUID),
       updates: parseUpdatePreferences(record['updates']),
       ...(projectRoots === undefined ? {} : { projectRoots }),
