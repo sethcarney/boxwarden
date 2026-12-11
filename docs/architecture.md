@@ -391,7 +391,8 @@ to it, so "Stop all" will miss it. See the roadmap.
 ## Layout and theme
 
 The window is a sidebar and a page. The sidebar (`views/AppSidebar.tsx`) holds
-the four screens (Containers, Not built yet, Setup, Preferences), the engine
+the five screens (Containers, Not built yet, Setup, Preferences, Settings), plus
+Repositories once plain git repositories are turned on, the engine
 picker, and the facts that are true right now: the engine, the last scan, the
 update line. Theme, layout, button style, editor and terminal are on the
 Preferences screen. Card buttons show words or icons (`view.buttons`); the
@@ -609,7 +610,7 @@ shows its output, and it is not `exec`ed, so a program that exits or was never
 installed leaves a shell behind rather than a closed window.
 
 Commands come in two scopes. Global ones are on every container and are edited
-on the Preferences screen; a container's own are edited from its card. Both are
+on the Settings screen; a container's own are edited from its card. Both are
 lists, each entry a label, the command and an icon from a closed set. Nothing
 is there by default: the editor offers presets for the common agent CLIs, one
 click each, and adds none on its own.

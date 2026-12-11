@@ -222,6 +222,52 @@ export function terminalBlockedReason(
     : `${terminalName} was not found on this machine.`;
 }
 
+/**
+ * Why a terminal cannot be opened in a plain repository, or undefined.
+ *
+ * One precondition where a container has two: there is nothing to be running,
+ * only an emulator to be found.
+ */
+export function repositoryTerminalBlockedReason(
+  terminalAvailable: boolean,
+  terminalName: string | undefined,
+): string | undefined {
+  if (terminalAvailable) return undefined;
+  return terminalName === undefined
+    ? 'No terminal emulator boxwarden recognises was found on this machine.'
+    : `${terminalName} was not found on this machine.`;
+}
+
+/**
+ * The command buttons for a plain repository: the global commands, and only
+ * those. The tooltip says where it runs, because that is the difference from
+ * the same button on a card: on this machine, not in a container.
+ */
+export function repositoryCommandButtons(
+  global: readonly TerminalCommand[],
+  terminalBlocked: string | undefined,
+): readonly CommandButton[] {
+  return global.map((command) => ({
+    id: command.id,
+    label: command.label,
+    icon: command.icon,
+    global: true,
+    title:
+      terminalBlocked ??
+      `Open a terminal in this folder and run: ${command.command}\nRuns on this machine, not in a container.`,
+  }));
+}
+
+/** The sentence above the repository list. */
+export function summariseRepositories(count: number, scanning: boolean): string {
+  if (count === 0) {
+    return scanning
+      ? 'Looking for git repositories on this machine…'
+      : 'No git repositories without a dev container were found in the folders below.';
+  }
+  return `${String(count)} git ${count === 1 ? 'repository' : 'repositories'} on this machine ${count === 1 ? 'has' : 'have'} no dev container. They open and run on this machine, not in a container.`;
+}
+
 /** One command button on a card, ready to draw. */
 export interface CommandButton {
   readonly id: string;
