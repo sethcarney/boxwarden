@@ -391,7 +391,8 @@ to it, so "Stop all" will miss it. See the roadmap.
 ## Layout and theme
 
 The window is a sidebar and a page. The sidebar (`views/AppSidebar.tsx`) holds
-the four screens (Containers, Not built yet, Setup, Preferences), the engine
+the four screens (Containers, Not built yet, Setup, Preferences), plus
+Repositories once plain git repositories are turned on, the engine
 picker, and the facts that are true right now: the engine, the last scan, the
 update line. Theme, layout, button style, editor and terminal are on the
 Preferences screen. Card buttons show words or icons (`view.buttons`); the

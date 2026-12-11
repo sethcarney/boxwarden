@@ -8,12 +8,14 @@ import { ContainersView } from './ContainersView.js';
 import { NoticeBar } from './NoticeBar.js';
 import { PreferencesView } from './PreferencesView.js';
 import { ProjectsView } from './ProjectsView.js';
+import { RepositoriesView } from './RepositoriesView.js';
 import { SetupView } from './SetupView.js';
 
 /** The heading over each screen. A table, like `ViewPicker`'s labels: nothing here decides. */
 const PAGE_TITLES: Record<AppPage, string> = {
   containers: 'Containers',
   projects: 'Not built yet',
+  repositories: 'Repositories',
   setup: 'Setup',
   preferences: 'Preferences',
 };
@@ -52,6 +54,7 @@ export function AppView({ vm }: Props) {
         onNavigate={advisories.navigate}
         containerCount={discovery.containers.length}
         unbuiltCount={projects.unbuilt.length}
+        repositoryCount={projects.repositoriesEnabled ? projects.repositories.length : undefined}
         setup={advisories.badge}
         engines={discovery.snapshot?.engines}
         selection={discovery.snapshot?.selection}
@@ -108,6 +111,8 @@ export function AppView({ vm }: Props) {
             />
           ) : advisories.page === 'projects' ? (
             <ProjectsView vm={vm} />
+          ) : advisories.page === 'repositories' ? (
+            <RepositoriesView vm={vm} />
           ) : advisories.page === 'preferences' ? (
             <PreferencesView
               view={theme.view}
@@ -121,6 +126,8 @@ export function AppView({ vm }: Props) {
               onChooseTerminal={terminals.chooseTerminal}
               globalCommands={terminals.globalCommands}
               onChangeGlobalCommands={terminals.setGlobalCommands}
+              repositoriesEnabled={projects.repositoriesEnabled}
+              onSetRepositoriesEnabled={projects.setRepositoriesEnabled}
             />
           ) : (
             <ContainersView vm={vm} />

@@ -16,7 +16,7 @@ import {
  * to do; `setup` is where the advice and the diagnostics live, in full,
  * including the ones the user has hidden.
  */
-export type AppPage = 'containers' | 'projects' | 'setup' | 'preferences';
+export type AppPage = 'containers' | 'projects' | 'repositories' | 'setup' | 'preferences';
 
 export interface AdvisoriesViewModel {
   readonly page: AppPage;

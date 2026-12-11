@@ -9,8 +9,11 @@ import type {
   BranchTracking,
   DockerEnvironment,
   EngineSelection,
+  GitRepository,
   GitStatus,
   HostPath,
+  MaybeHostPath,
+  RepositoryId,
   WorkingTree,
   ProjectId,
   ProjectRoot,
@@ -64,6 +67,7 @@ import {
   posixQuote,
   terminalLaunch,
 } from './terminal/command.js';
+import { hostShellArgv } from './terminal/host-command.js';
 import { launchTerminal } from './terminal/launch.js';
 import { resolveContainerCli, resolveTerminal } from './terminal/resolve.js';
 import { terminalsFor, terminalTarget } from './terminal/targets.js';
@@ -206,6 +210,9 @@ export interface ProjectsContext {
   roots(): readonly ProjectRoot[];
   /** Persist a new root list. */
   setRoots(roots: readonly string[]): void;
+  /** Whether the walk also collects git checkouts with no dev container. Off by default. */
+  repositoriesEnabled(): boolean;
+  setRepositoriesEnabled(enabled: boolean): void;
   /** Ask the user for a folder. Resolves undefined when they cancel. */
   chooseFolder(): Promise<string | undefined>;
 }
@@ -230,6 +237,13 @@ export function registerIpcHandlers(context: IpcContext): void {
    * itself, not a path that arrived over IPC.
    */
   const knownProjects = new Map<ProjectId, DevContainerProject>();
+
+  /**
+   * The plain repositories from that same scan. A folder in here is one this
+   * process walked to itself, which is the only kind `openRepositoryTerminal`
+   * will open a shell in.
+   */
+  const knownRepositories = new Map<RepositoryId, GitRepository>();
 
   /** Wraps a handler with the sender check and turns throws into typed failures. */
   function handle<T>(
@@ -520,9 +534,12 @@ export function registerIpcHandlers(context: IpcContext): void {
       const scan = await scanForProjects({
         roots: context.projects.roots(),
         platform: context.projects.platform,
+        includeRepositories: context.projects.repositoriesEnabled(),
       });
       knownProjects.clear();
       for (const project of scan.projects) knownProjects.set(project.id, project);
+      knownRepositories.clear();
+      for (const repository of scan.repositories) knownRepositories.set(repository.id, repository);
       return scan;
     },
     // A failed scan reports its roots as unreadable rather than throwing, so
@@ -530,18 +547,30 @@ export function registerIpcHandlers(context: IpcContext): void {
     // well-formed one: the renderer renders `roots` and `truncated`
     // unconditionally, and a half-built object would break the panel that is
     // supposed to explain the failure.
-    () => ({ scannedAt: new Date(), roots: [], projects: [], truncated: false, elapsedMs: 0 }),
+    () => ({
+      scannedAt: new Date(),
+      roots: [],
+      projects: [],
+      repositories: [],
+      repositoriesEnabled: context.projects.repositoriesEnabled(),
+      truncated: false,
+      elapsedMs: 0,
+    }),
   );
 
   handle<OpenInEditorResult>(
     IPC.openProject,
     async (rawId, rawEditorId) => {
-      const project = knownProjects.get(rawId as ProjectId);
+      // A project or a plain repository: either way a folder from this
+      // process's own last scan. The id spaces cannot collide, one is a path
+      // to a file and the other to a folder.
+      const project =
+        knownProjects.get(rawId as ProjectId) ?? knownRepositories.get(rawId as RepositoryId);
       if (project === undefined) {
         return {
           ok: false,
           code: 'launch-failed',
-          message: 'That project is no longer in the last scan. Rescan and try again.',
+          message: 'That folder is no longer in the last scan. Rescan and try again.',
         };
       }
 
@@ -861,6 +890,96 @@ export function registerIpcHandlers(context: IpcContext): void {
     (message) => ({ ok: false, code: 'launch-failed', message }),
   );
 
+  handle<ActionResult>(
+    IPC.setRepositoryScanning,
+    (enabled) => {
+      // `=== true`: anything else turns it off, never on.
+      context.projects.setRepositoriesEnabled(enabled === true);
+      // The ids the renderer holds describe the old setting until it rescans,
+      // which it does immediately.
+      if (enabled !== true) knownRepositories.clear();
+      return Promise.resolve({ ok: true });
+    },
+    (message) => ({ ok: false, message }),
+  );
+
+  handle<OpenTerminalResult>(
+    IPC.openRepositoryTerminal,
+    async (rawId, rawTerminalId, rawCommandId) => {
+      const repository = knownRepositories.get(rawId as RepositoryId);
+      if (repository === undefined) {
+        return {
+          ok: false,
+          code: 'launch-failed',
+          message: 'That repository is no longer in the last scan. Rescan and try again.',
+        };
+      }
+
+      // GLOBAL commands only, by id. The empty key matches no container's
+      // list, so an id from one finds nothing here. This command runs on the
+      // host, which is why an unknown id is refused rather than opening a
+      // plain shell that looks as though the command ran.
+      const requested =
+        rawCommandId === undefined || rawCommandId === null
+          ? undefined
+          : findCommand(
+              { global: context.terminals.commands().global, byContainer: {} },
+              '',
+              rawCommandId,
+            );
+      if (rawCommandId !== undefined && rawCommandId !== null && requested === undefined) {
+        return {
+          ok: false,
+          code: 'launch-failed',
+          message: 'That command no longer exists. Refresh and try again.',
+        };
+      }
+
+      const shell = hostShellArgv({
+        folder: repository.folder,
+        platform: hostPlatform(context.projects.platform),
+        ...(requested === undefined ? {} : { command: requested.command }),
+      });
+      if (!shell.ok) {
+        return { ok: false, code: 'folder-not-on-this-host', message: shell.reason };
+      }
+      const command = posixQuote(shell.argv);
+
+      const target = terminalTarget(String(rawTerminalId));
+      if (target === undefined) {
+        return {
+          ok: false,
+          code: 'terminal-not-found',
+          message: `Unknown terminal: ${String(rawTerminalId)}`,
+          command,
+        };
+      }
+
+      const resolved = await resolveTerminal(target);
+      if (!resolved.ok) {
+        return {
+          ok: false,
+          code: 'terminal-not-found',
+          message: `Could not find ${target.displayName} on this machine.`,
+          command,
+        };
+      }
+
+      try {
+        await launchTerminal(terminalLaunch(target, resolved.binaryPath, shell.argv));
+        return { ok: true, terminalId: target.id, command };
+      } catch (error) {
+        return {
+          ok: false,
+          code: 'launch-failed',
+          message: error instanceof Error ? error.message : String(error),
+          command,
+        };
+      }
+    },
+    (message) => ({ ok: false, code: 'launch-failed', message }),
+  );
+
   handle<TerminalCommands>(
     IPC.getCommands,
     () => Promise.resolve(context.terminals.commands()),
@@ -997,13 +1116,22 @@ export function registerIpcHandlers(context: IpcContext): void {
       // USER'S DISK that this process then opens. Ids not in `known` are
       // dropped, and no folder ever arrives over the bridge.
       const requested = Array.isArray(rawIds) ? rawIds : [];
-      const containers = requested
-        .filter((id): id is ContainerId => typeof id === 'string')
-        .map((id) => known.get(id))
-        .filter((container): container is DevContainer => container !== undefined);
+      // A container's folder is its label; a plain repository's is the folder
+      // the project scan walked to. Both are this process's own copies.
+      const containers: { readonly id: string; readonly localFolder: MaybeHostPath }[] = [];
+      for (const id of requested) {
+        if (typeof id !== 'string') continue;
+        const container = known.get(id as ContainerId);
+        if (container !== undefined) {
+          containers.push({ id, localFolder: container.localFolder });
+          continue;
+        }
+        const repository = knownRepositories.get(id as RepositoryId);
+        if (repository !== undefined) containers.push({ id, localFolder: repository.folder });
+      }
 
       const platform = hostPlatform(context.git.platform);
-      const statuses: Record<ContainerId, GitStatus> = {};
+      const statuses: Record<string, GitStatus> = {};
 
       // One read per FOLDER, not per container. Every service in a compose
       // project carries the same `devcontainer.local_folder`, so a five-service
@@ -1011,7 +1139,7 @@ export function registerIpcHandlers(context: IpcContext): void {
       // arrive at one answer.
       const pending = new Map<string, Promise<GitStatus>>();
       const trees = new Map<string, Promise<GitWorkingTree | undefined>>();
-      const folders = new Map<ContainerId, string>();
+      const folders = new Map<string, string>();
 
       for (const container of containers) {
         const localFolder = container.localFolder;

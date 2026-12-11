@@ -436,6 +436,10 @@ void app.whenReady().then(async () => {
       setRoots: (projectRoots) => {
         persist({ ...preferences, projectRoots });
       },
+      repositoriesEnabled: () => preferences.plainRepositories,
+      setRepositoriesEnabled: (plainRepositories) => {
+        persist({ ...preferences, plainRepositories });
+      },
       chooseFolder: async () => {
         // Parented to our window, so it is a sheet on macOS and modal
         // everywhere else — an unparented picker can end up behind the app,

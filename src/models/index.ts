@@ -138,6 +138,13 @@ export {
   sortProjects,
   stripJsonc,
 } from './project.js';
+export type { GitRepository, RepositoryId } from './repository.js';
+export {
+  GIT_ENTRY,
+  asRepositoryId,
+  parsePlainRepositories,
+  sortRepositories,
+} from './repository.js';
 
 export type {
   DevContainerAuthority,

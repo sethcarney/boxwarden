@@ -11,6 +11,11 @@ interface Props {
   readonly containerCount: number;
   /** How many projects on disk have no container yet. */
   readonly unbuiltCount: number;
+  /**
+   * How many plain git repositories were found, or undefined when the user has
+   * not turned them on, in which case there is no entry at all.
+   */
+  readonly repositoryCount?: number | undefined;
   readonly setup: SetupBadge;
   readonly engines: readonly EngineSummary[] | undefined;
   readonly selection: EngineSelection | undefined;
@@ -47,6 +52,7 @@ export function AppSidebar({
   onNavigate,
   containerCount,
   unbuiltCount,
+  repositoryCount,
   setup,
   engines,
   selection,
@@ -86,6 +92,20 @@ export function AppSidebar({
           Not built yet
           {unbuiltCount > 0 && <span className="nav-count">{unbuiltCount}</span>}
         </button>
+        {repositoryCount !== undefined && (
+          <button
+            type="button"
+            className={page === 'repositories' ? 'nav-item nav-item-on' : 'nav-item'}
+            aria-current={page === 'repositories' ? 'page' : undefined}
+            title="Git repositories with no dev container. They open and run on this machine."
+            onClick={() => {
+              onNavigate('repositories');
+            }}
+          >
+            Repositories
+            {repositoryCount > 0 && <span className="nav-count">{repositoryCount}</span>}
+          </button>
+        )}
         <button
           type="button"
           className={page === 'setup' ? 'nav-item nav-item-on' : 'nav-item'}

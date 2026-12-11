@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { DEFAULT_VIEW } from '../view.js';
@@ -94,5 +94,17 @@ describe('PreferencesView', () => {
     expect(onChangeGlobalCommands).toHaveBeenCalledWith([
       { label: 'Claude Code', command: 'claude', icon: 'claude' },
     ]);
+  });
+
+  it('shows plain repositories as off by default, and asks to turn them on', async () => {
+    const onSetRepositoriesEnabled = vi.fn();
+    renderPreferences({ onSetRepositoriesEnabled });
+    const group = screen.getByRole('group', { name: 'Plain git repositories' });
+    expect(within(group).getByRole('button', { name: 'Off' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+
+    await userEvent.click(within(group).getByRole('button', { name: 'On' }));
+    expect(onSetRepositoriesEnabled).toHaveBeenCalledWith(true);
   });
 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { AppSidebar } from './AppSidebar.js';
@@ -92,5 +92,18 @@ describe('AppSidebar', () => {
   it('disables the update line while a check is in flight', () => {
     renderSidebar({ updateBusy: true });
     expect(screen.getByRole('button', { name: /up to date/ }).hasAttribute('disabled')).toBe(true);
+  });
+
+  /** Off by default: no entry at all until the user turns plain repositories on. */
+  it('offers Repositories only when they are turned on', async () => {
+    renderSidebar();
+    expect(screen.queryByRole('button', { name: /^Repositories/ })).toBeNull();
+    cleanup();
+
+    const { onNavigate } = renderSidebar({ repositoryCount: 4 });
+    const entry = screen.getByRole('button', { name: /^Repositories/ });
+    expect(entry.textContent).toContain('4');
+    await userEvent.click(entry);
+    expect(onNavigate).toHaveBeenCalledWith('repositories');
   });
 });

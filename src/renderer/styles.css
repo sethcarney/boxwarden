@@ -1681,6 +1681,30 @@ button.foot-update:hover:not(:disabled) {
   gap: 8px;
 }
 
+/* A plain repository's row: the same grid as a project, with a branch chip in
+   the title and command buttons beside the actions. */
+.repository .repository-branch {
+  flex: 0 1 auto;
+}
+
+.repository-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* The two kinds of thing the app lists, told apart by a tag. Through the
+   theme's variables, so neither vanishes on the other palette. */
+.tag-repository,
+.tag-devcontainer {
+  flex: none;
+  white-space: nowrap;
+}
+
+.tag-devcontainer {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
 .scan-roots {
   margin-top: 16px;
   padding-top: 12px;

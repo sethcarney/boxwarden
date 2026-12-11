@@ -22,6 +22,9 @@ interface Props {
   readonly onChooseTerminal: (id: TerminalId) => void;
   readonly globalCommands: readonly TerminalCommand[];
   readonly onChangeGlobalCommands: (commands: readonly TerminalCommandDraft[]) => void;
+  /** Whether plain git repositories are listed. Off by default. */
+  readonly repositoriesEnabled?: boolean;
+  readonly onSetRepositoriesEnabled?: (enabled: boolean) => void;
 }
 
 const BUTTON_LABELS: Record<ButtonStyle, { readonly label: string; readonly hint: string }> = {
@@ -56,6 +59,8 @@ export function PreferencesView({
   onChooseTerminal,
   globalCommands,
   onChangeGlobalCommands,
+  repositoriesEnabled = false,
+  onSetRepositoriesEnabled,
 }: Props) {
   return (
     <div className="prefs">
@@ -150,12 +155,53 @@ export function PreferencesView({
         )}
       </section>
 
+      {onSetRepositoriesEnabled !== undefined && (
+        <section className="panel" aria-label="Repositories">
+          <h2>Repositories</h2>
+
+          <div className="pref">
+            <div className="pref-text">
+              <span className="pref-name">Plain git repositories</span>
+              <span className="pref-hint">
+                Also list git repositories that have no dev container, on a Repositories screen of
+                their own. Opening one, its terminal and its commands all run on this machine, not
+                in a container. Off unless you turn it on.
+              </span>
+            </div>
+            <div className="segmented" role="group" aria-label="Plain git repositories">
+              <button
+                type="button"
+                className={repositoriesEnabled ? 'segment' : 'segment segment-on'}
+                aria-pressed={!repositoriesEnabled}
+                onClick={() => {
+                  onSetRepositoriesEnabled(false);
+                }}
+              >
+                Off
+              </button>
+              <button
+                type="button"
+                className={repositoriesEnabled ? 'segment segment-on' : 'segment'}
+                aria-pressed={repositoriesEnabled}
+                onClick={() => {
+                  onSetRepositoriesEnabled(true);
+                }}
+              >
+                On
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className="panel" aria-label="Commands">
         <h2>Commands</h2>
         <p className="pref-hint command-intro">
           A command is a button that opens a terminal in a container and runs something in it, then
           leaves you in the shell. The ones here are global: every running container gets them,
-          marked with a globe. Commands for a single container are added from its card.
+          marked with a globe. Commands for a single container are added from its card. With plain
+          git repositories turned on, each repository gets the global ones too, and there they run
+          on this machine.
         </p>
         <CommandEditor scope="global" commands={globalCommands} onChange={onChangeGlobalCommands} />
       </section>

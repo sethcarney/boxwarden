@@ -33,6 +33,8 @@ function scan(overrides: Partial<ProjectScan> = {}): ProjectScan {
     scannedAt: new Date('2026-08-01T12:00:00Z'),
     roots: [{ path: '/home/dev', source: 'default', found: 1 }],
     projects: [project()],
+    repositories: [],
+    repositoriesEnabled: false,
     truncated: false,
     elapsedMs: 120,
     ...overrides,
@@ -52,6 +54,7 @@ interface VmOptions {
   readonly openProject?: (project: DevContainerProject) => void;
   readonly build?: (project: DevContainerProject) => void;
   readonly buildingId?: ProjectId;
+  readonly repositoriesEnabled?: boolean;
 }
 
 /** The real `summariseProjects` is used so the summary assertions stay honest. */
@@ -75,6 +78,12 @@ function projectsVm(options: VmOptions = {}): ProjectsViewModel {
     openProject: options.openProject ?? vi.fn(),
     build: options.build ?? vi.fn(),
     buildingId: options.buildingId,
+    repositories: [],
+    repositoriesEnabled: options.repositoriesEnabled ?? false,
+    repositoriesSummary: '',
+    setRepositoriesEnabled: vi.fn(),
+    openRepository: vi.fn(),
+    openRepositoryTerminal: vi.fn(),
   };
 }
 
@@ -269,5 +278,15 @@ describe('collapsing the panel', () => {
     expect(
       screen.getByRole('button', { name: /Not built yet/ }).getAttribute('aria-expanded'),
     ).toBe('false');
+  });
+
+  /** One kind of row needs no label; two kinds do. */
+  it('tags a row as a dev container only once plain repositories are listed too', () => {
+    const first = renderPanel();
+    expect(screen.queryByText('Dev container')).toBeNull();
+    first.unmount();
+
+    renderPanel({ repositoriesEnabled: true });
+    expect(screen.getByText('Dev container')).toBeTruthy();
   });
 });

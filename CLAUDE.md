@@ -153,7 +153,7 @@ Four conventions hold this together:
   is an arm of `UpdateStatus` instead, so it renders where the answer would
   have.
 
-**The IPC surface is twenty-nine narrow verbs**, see `src/shared/ipc.ts`, all
+**The IPC surface is thirty-one narrow verbs**, see `src/shared/ipc.ts`, all
 declared as a `BoxwardenApi` interface consumed by the renderer without
 importing Electron. They fall into three groups by cadence:
 
@@ -165,6 +165,10 @@ importing Electron. They fall into three groups by cadence:
   is while a `stop` is still hanging.
 - **Filesystem, on demand only**: `scanProjects`, `openProject`,
   `addProjectRoot`, `removeProjectRoot`.
+- **Plain git repositories, on a click**: `setRepositoryScanning`, which
+  writes the opt-in the main process reads before it walks, and
+  `openRepositoryTerminal`, which spawns a host shell no other verb can. See
+  "Plain git repositories".
 - **The devcontainer CLI, on a click and then for minutes**: `buildProject`
   and `rebuild`, which spawn `devcontainer up` — a process no combination of
   the other verbs can, the same bar the terminal verbs cleared. They run code
@@ -431,6 +435,50 @@ of the story on a machine where nothing has been built yet.
   machine without the CLI, and for watching the build output. The setup
   advice's commands are still shown and never run; they reboot machines and
   use `sudo`, and no click elects that.
+
+### Plain git repositories
+
+**Off by default.** boxwarden is a list of dev containers, and a home
+directory holds far more plain checkouts than containerised ones. Turned on in
+Preferences, the project scan also collects folders holding a `.git` entry and
+no dev container config, and a fifth screen, Repositories, lists them.
+`src/models/repository.ts` is the model, `scan.ts` the walk,
+`src/main/terminal/host-command.ts` the pure argv, `useProjects` the state,
+`components/Repositories.tsx` the list.
+
+- **One folder, one row.** A checkout with a `devcontainer.json` is a project
+  and is never also a repository. Decided per folder after every entry has been
+  read, so `readdir` order cannot matter. A `.git` FILE counts: that is a
+  worktree.
+- **The opt-in lives in `preferences.json`**, not `localStorage`, because the
+  main process decides from it what the walk collects. `ProjectScan` carries it
+  back as `repositoriesEnabled`, and the switch follows the scan: nothing is
+  painted optimistically.
+- **What a row does happens ON THIS MACHINE**, and every row and tooltip says
+  so. A row is tagged "Git repo"; with the feature on, a Not built yet row is
+  tagged "Dev container". They are kept off the Containers screen so that
+  "where will this run?" is never a per-row question.
+- **Open reuses `openProject`.** It is the same action, a folder from the last
+  scan opened locally, and the id spaces cannot collide: a `ProjectId` is a
+  path to a file, a `RepositoryId` a path to a folder.
+- **`openRepositoryTerminal` takes ids and nothing else.** The folder is the
+  main process's own copy from its scan; the command is looked up by id in the
+  stored GLOBAL list. This is the one place a stored command runs on the host
+  instead of in a container, so an unknown id is refused, never a plain shell.
+- **Global commands only.** A repository has no per-repository command list
+  yet; that would be a third scope in `TerminalCommands` and another verb.
+- **The command runs through the user's own shell, `$SHELL -i -c`.** A terminal
+  started from a desktop app inherits launchd's bare PATH on macOS, and the rc
+  files are what put `claude` on it. `-l` is added on macOS and under WSL.
+- **The argv rule holds here too**: base64 for a POSIX shell, PowerShell's
+  `-EncodedCommand` on Windows, `wsl.exe --exec` for a WSL folder, pinned by
+  `host-command.property.test.ts`. A folder whose flavour is not this host's is
+  refused.
+- **The branch chip rides the existing 30s `gitStatus` poll**, which accepts a
+  repository id on the same terms as a container id. It is read-only there:
+  the branch MENU is still container-only.
+- **Only the Linux path has been run for real**, and only the script, not a
+  terminal window. macOS, native Windows and WSL are unit tested and unproven.
 
 ### Opening a terminal
 
@@ -998,7 +1046,8 @@ default, `dark`, `light`) and two button styles (`words`, the default, `icons`),
 typed and parsed in `src/renderer/view.ts`.
 
 - **The shell is a sidebar and a page.** `views/AppSidebar.tsx` holds the four
-  screens (Containers, Not built yet, Setup, Preferences), the engine picker,
+  screens (Containers, Not built yet, Setup, Preferences), a fifth (Repositories)
+  once plain repositories are turned on, the engine picker,
   and what is true right now: the engine, the last scan, the update line. It
   replaced a header and a footer that split controls by position rather than
   meaning. `AppPage` in `useAdvisories` names the screen. Below 760px the rail
