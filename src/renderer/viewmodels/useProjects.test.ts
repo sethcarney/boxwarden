@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { DevContainerProject } from '../../models/index.js';
-import { asProjectId } from '../../models/index.js';
+import type { DevContainerProject, GitRepository } from '../../models/index.js';
+import { asProjectId, asRepositoryId } from '../../models/index.js';
 import { devContainer } from '../test-fixtures.js';
 import { fakeApi, projectScan } from './test-api.js';
 import { stubNotices } from './test-notices.js';
@@ -224,5 +224,126 @@ describe('useProjects', () => {
     const { result } = renderHook(() => useProjects(api, notices, 'vscode', []));
     // Synchronously after mount the scan is in flight, so the panel is not idle.
     expect(result.current.scan).toBeUndefined();
+  });
+
+  describe('plain git repositories', () => {
+    const repository: GitRepository = {
+      id: asRepositoryId('/home/dev/code/notes'),
+      name: 'notes',
+      folder: { kind: 'posix', path: '/home/dev/code/notes' },
+      root: '/home/dev',
+    };
+    const enabled = projectScan({ repositories: [repository], repositoriesEnabled: true });
+
+    it('reports none, and off, when the scan did not collect them', async () => {
+      const api = fakeApi();
+      const notices = stubNotices();
+      const { result } = renderHook(() => useProjects(api, notices, 'vscode', []));
+
+      await waitFor(() => {
+        expect(result.current.scan).toBeDefined();
+      });
+      expect(result.current.repositoriesEnabled).toBe(false);
+      expect(result.current.repositories).toEqual([]);
+    });
+
+    /** The scan is what the setting is true of, so the switch follows the scan. */
+    it('turns the listing on in the main process, then rescans', async () => {
+      const api = fakeApi();
+      const notices = stubNotices();
+      const { result } = renderHook(() => useProjects(api, notices, 'vscode', []));
+      await waitFor(() => {
+        expect(api.scanProjects).toHaveBeenCalledTimes(1);
+      });
+
+      act(() => {
+        result.current.setRepositoriesEnabled(true);
+      });
+
+      await waitFor(() => {
+        expect(api.scanProjects).toHaveBeenCalledTimes(2);
+      });
+      expect(api.setRepositoryScanning).toHaveBeenCalledWith(true);
+    });
+
+    it('opens a repository by its id, in the chosen editor', async () => {
+      const api = fakeApi({ scan: enabled });
+      const notices = stubNotices();
+      const { result } = renderHook(() => useProjects(api, notices, 'vscode', []));
+      await waitFor(() => {
+        expect(result.current.repositories).toHaveLength(1);
+      });
+
+      act(() => {
+        result.current.openRepository(repository);
+      });
+
+      await waitFor(() => {
+        expect(notices.showInfo).toHaveBeenCalledWith('Opening notes…');
+      });
+      expect(api.openProject).toHaveBeenCalledWith(repository.id, 'vscode');
+    });
+
+    /** Ids only: the renderer names neither the folder nor the command's text. */
+    it('opens a terminal by ids, with a command when one is named', async () => {
+      const api = fakeApi({ scan: enabled });
+      const notices = stubNotices();
+      const { result } = renderHook(() =>
+        useProjects(api, notices, 'vscode', [], 'gnome-terminal'),
+      );
+      await waitFor(() => {
+        expect(result.current.repositories).toHaveLength(1);
+      });
+
+      act(() => {
+        result.current.openRepositoryTerminal(repository, 'cmd-1');
+      });
+
+      await waitFor(() => {
+        expect(api.openRepositoryTerminal).toHaveBeenCalledWith(
+          repository.id,
+          'gnome-terminal',
+          'cmd-1',
+        );
+      });
+    });
+
+    it('reports a failed terminal with the command to copy', async () => {
+      const api = fakeApi({ scan: enabled });
+      api.openRepositoryTerminal = vi.fn(() =>
+        Promise.resolve({
+          ok: false as const,
+          code: 'terminal-not-found' as const,
+          message: 'Could not find GNOME Terminal on this machine.',
+          command: "'/bin/sh' '-c'",
+        }),
+      );
+      const notices = stubNotices();
+      const { result } = renderHook(() =>
+        useProjects(api, notices, 'vscode', [], 'gnome-terminal'),
+      );
+
+      act(() => {
+        result.current.openRepositoryTerminal(repository);
+      });
+
+      await waitFor(() => {
+        expect(notices.showLaunchFailure).toHaveBeenCalledWith(
+          'Could not find GNOME Terminal on this machine.',
+          { label: 'Copy command', value: "'/bin/sh' '-c'" },
+        );
+      });
+    });
+
+    it('does nothing without a terminal to open', () => {
+      const api = fakeApi({ scan: enabled });
+      const notices = stubNotices();
+      const { result } = renderHook(() => useProjects(api, notices, 'vscode', []));
+
+      act(() => {
+        result.current.openRepositoryTerminal(repository);
+      });
+      expect(api.openRepositoryTerminal).not.toHaveBeenCalled();
+    });
   });
 });

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ContainerId, DevContainer, GitStatus } from '../../models/index.js';
+import type {
+  ContainerId,
+  DevContainer,
+  GitRepository,
+  GitStatus,
+  RepositoryId,
+} from '../../models/index.js';
 import type { BoxwardenApi, GitStatusMap } from '../../shared/ipc.js';
 import { useMounted } from './useMounted.js';
 import type { NoticesViewModel } from './useNotices.js';
@@ -10,6 +16,15 @@ import type { NoticesViewModel } from './useNotices.js';
  */
 export const GIT_INTERVAL_MS = 30_000;
 
+/** Stable default, so an absent argument does not rebuild the key every render. */
+const NO_REPOSITORIES: readonly GitRepository[] = [];
+
+/**
+ * Joins the ids into the poll's key. A newline, because an id here can be a
+ * folder path and a comma is legal in one.
+ */
+const SEPARATOR = '\n';
+
 export interface GitViewModel {
   /**
    * Branch by container id. A MISSING entry means "no answer yet", which is
@@ -17,7 +32,7 @@ export interface GitViewModel {
    * about, the second is a folder that is not a checkout.
    */
   readonly statuses: GitStatusMap;
-  readonly statusFor: (id: ContainerId) => GitStatus | undefined;
+  readonly statusFor: (id: ContainerId | RepositoryId) => GitStatus | undefined;
   readonly refresh: () => void;
 }
 
@@ -49,6 +64,12 @@ export function useGitStatus(
   containers: readonly DevContainer[],
   /** A parameter for the same reason `useClaudeStatus` takes one — see there. */
   intervalMs: number = GIT_INTERVAL_MS,
+  /**
+   * Plain git repositories, asked about in the same batch. They are folders on
+   * the same disk read the same way, so a second poll would be a second timer
+   * for one question. Empty unless the user turned them on.
+   */
+  repositories: readonly GitRepository[] = NO_REPOSITORIES,
 ): GitViewModel {
   const [statuses, setStatuses] = useState<GitStatusMap>({});
   const mounted = useMounted();
@@ -62,14 +83,17 @@ export function useGitStatus(
    * every discovery poll, so depending on it directly would restart this
    * interval six times a minute and it would never reach its own cadence.
    */
-  const allKey = containers.map((container) => container.id).join(',');
+  const allKey = [
+    ...containers.map((container) => container.id),
+    ...repositories.map((repository) => repository.id),
+  ].join(SEPARATOR);
 
   /** Guards against a slow batch overlapping the next tick. */
   const inFlight = useRef(false);
 
   const poll = useCallback(async () => {
     if (api === undefined || inFlight.current) return;
-    const ids = allKey === '' ? [] : (allKey.split(',') as ContainerId[]);
+    const ids = allKey === '' ? [] : (allKey.split(SEPARATOR) as ContainerId[]);
     if (ids.length === 0) return;
 
     inFlight.current = true;
@@ -116,11 +140,11 @@ export function useGitStatus(
 
   /** Containers that have left the list are filtered on the way out — see `useClaudeStatus`. */
   const visible = useMemo(() => {
-    const present = new Set(allKey === '' ? [] : allKey.split(','));
+    const present = new Set(allKey === '' ? [] : allKey.split(SEPARATOR));
     return Object.fromEntries(Object.entries(statuses).filter(([id]) => present.has(id)));
   }, [statuses, allKey]);
 
-  const statusFor = useCallback((id: ContainerId) => visible[id], [visible]);
+  const statusFor = useCallback((id: ContainerId | RepositoryId) => visible[id], [visible]);
 
   return {
     statuses: visible,

@@ -3,12 +3,14 @@ import type {
   DevContainer,
   DevContainerProject,
   EditorId,
+  GitRepository,
   ProjectId,
   ProjectScan,
+  TerminalId,
 } from '../../models/index.js';
 import { partitionProjects } from '../../models/index.js';
 import type { BoxwardenApi, ProjectRootsResult } from '../../shared/ipc.js';
-import { summariseProjects } from '../presenters.js';
+import { summariseProjects, summariseRepositories } from '../presenters.js';
 import { useMounted } from './useMounted.js';
 import type { NoticesViewModel } from './useNotices.js';
 
@@ -37,7 +39,27 @@ export interface ProjectsViewModel {
   readonly build: (project: DevContainerProject) => void;
   /** Which project is mid-build, for its row to say so. */
   readonly buildingId: ProjectId | undefined;
+  /**
+   * Git checkouts with no dev container. Empty unless the user turned plain
+   * repositories on, which `repositoriesEnabled` reports from the last scan.
+   */
+  readonly repositories: readonly GitRepository[];
+  readonly repositoriesEnabled: boolean;
+  /** The sentence above the repository list. */
+  readonly repositoriesSummary: string;
+  /** Turn the listing on or off. Persisted by the main process, then rescanned. */
+  readonly setRepositoriesEnabled: (enabled: boolean) => void;
+  /** Open the folder in the editor, locally. There is no container to attach to. */
+  readonly openRepository: (repository: GitRepository) => void;
+  /**
+   * A terminal in the folder, on this machine, optionally running one of the
+   * global commands first. The command is named by id, as on a card.
+   */
+  readonly openRepositoryTerminal: (repository: GitRepository, commandId?: string) => void;
 }
+
+/** Stable, so the git poll's key does not change on every render. */
+const NO_REPOSITORIES: readonly GitRepository[] = [];
 
 /**
  * The filesystem half of the app, on its own cadence.
@@ -53,6 +75,7 @@ export function useProjects(
   notices: NoticesViewModel,
   editorId: EditorId,
   containers: readonly DevContainer[],
+  terminalId?: TerminalId,
 ): ProjectsViewModel {
   const [scan, setScan] = useState<ProjectScan | undefined>(undefined);
   const [scanning, setScanning] = useState(false);
@@ -177,6 +200,74 @@ export function useProjects(
     [api, buildingId, mounted, showError, showInfo, showThrown],
   );
 
+  const setRepositoriesEnabled = useCallback(
+    (enabled: boolean) => {
+      if (api === undefined) return;
+      void api.setRepositoryScanning(enabled).then(
+        (result) => {
+          if (!result.ok) {
+            showError(result.message);
+            return;
+          }
+          // Not painted optimistically: the scan carries the setting back, and
+          // a switch that read "on" over a list the walk never collected would
+          // be the one lie available here.
+          void runScan();
+        },
+        (error: unknown) => {
+          showThrown(error);
+        },
+      );
+    },
+    [api, runScan, showError, showThrown],
+  );
+
+  const openRepository = useCallback(
+    (repository: GitRepository) => {
+      if (api === undefined) return;
+      void api.openProject(repository.id, editorId).then(
+        (result) => {
+          if (result.ok) {
+            showInfo(`Opening ${repository.name}…`);
+            return;
+          }
+          showLaunchFailure(
+            result.message,
+            result.uri === undefined ? undefined : { label: 'Copy URI', value: result.uri },
+          );
+        },
+        (error: unknown) => {
+          showThrown(error);
+        },
+      );
+    },
+    [api, editorId, showInfo, showLaunchFailure, showThrown],
+  );
+
+  const openRepositoryTerminal = useCallback(
+    (repository: GitRepository, commandId?: string) => {
+      if (api === undefined || terminalId === undefined) return;
+      void api.openRepositoryTerminal(repository.id, terminalId, commandId).then(
+        (result) => {
+          if (result.ok) {
+            showInfo(`Opening a terminal in ${repository.name}…`);
+            return;
+          }
+          showLaunchFailure(
+            result.message,
+            result.command === undefined
+              ? undefined
+              : { label: 'Copy command', value: result.command },
+          );
+        },
+        (error: unknown) => {
+          showThrown(error);
+        },
+      );
+    },
+    [api, terminalId, showInfo, showLaunchFailure, showThrown],
+  );
+
   /**
    * Partitioning is a pure model function given the two lists, and both change
    * on every poll — `containers` is refreshed every five seconds. Memoising
@@ -202,5 +293,11 @@ export function useProjects(
     openProject,
     build,
     buildingId,
+    repositories: scan?.repositories ?? NO_REPOSITORIES,
+    repositoriesEnabled: scan?.repositoriesEnabled ?? false,
+    repositoriesSummary: summariseRepositories(scan?.repositories.length ?? 0, scanning),
+    setRepositoriesEnabled,
+    openRepository,
+    openRepositoryTerminal,
   };
 }

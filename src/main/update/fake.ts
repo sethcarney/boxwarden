@@ -88,6 +88,7 @@ class FakeUpdateChecker implements UpdatesContext {
   readonly #arch: string;
   /** In memory only: a fixture has no business writing to preferences.json. */
   #enabled = true;
+  #prereleases = false;
   #dismissed: string | undefined;
 
   constructor(options: {
@@ -101,7 +102,18 @@ class FakeUpdateChecker implements UpdatesContext {
     this.#release = fakeRelease(nextVersion(options.currentVersion));
   }
 
-  status(): Promise<UpdateStatus> {
+  async status(): Promise<UpdateStatus> {
+    const status = await this.#status();
+    return this.#prereleases ? { ...status, prereleases: true } : status;
+  }
+
+  /** The switch moves; the fabricated release is a stable one either way. */
+  setPrereleases(enabled: boolean): Promise<UpdateStatus> {
+    this.#prereleases = enabled;
+    return this.status();
+  }
+
+  #status(): Promise<UpdateStatus> {
     if (!this.#enabled) {
       return Promise.resolve({
         currentVersion: this.currentVersion,

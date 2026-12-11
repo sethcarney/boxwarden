@@ -17,6 +17,18 @@ unblocks the most.
   CLI (`devcontainer up`, with `--remove-existing-container` for Rebuild),
   gated on a third environment probe for the `devcontainer` binary and refused
   with the reason where it cannot work (WSL workspaces, missing CLI).
+- **Prerelease versions, opt-in.** A switch on the Settings screen makes the
+  release check consider release candidates and betas too. Off by default. Not
+  yet run against a real prerelease, because none has been published.
+- **Settings, split from Preferences.** Preferences is how the app looks and
+  which tools it opens; Settings is what it does (plain repositories, global
+  commands, updates).
+- **Plain git repositories, opt-in.** Turned on in Settings, checkouts with
+  no dev container get a Repositories screen of their own: open in the editor,
+  open a terminal in the folder, run a global command there, and see the
+  branch. All of it runs on the host, and every row says so. Unit tested on
+  every platform; only the Linux shell script has been run for real, and no
+  platform's terminal window has been opened from it yet.
 - Open in VS Code or VS Code Insiders via `vscode-remote://`, with a
   **Copy URI** fallback when launching fails. Cursor and Windsurf were
   supported and have been removed; see item 1.
@@ -400,6 +412,11 @@ means a main-process-only map keyed by container id, which is a small piece of
 plumbing the backend does not have yet.
 
 ## 9. Smaller things
+
+- **Plain repositories: what they do not do yet.** No per-repository commands
+  (global ones only), no branch menu (the chip is read-only there), no agent
+  or editor badges (those come from a container's process table), and the
+  macOS, Windows and WSL terminal paths are unproven on a real desktop.
 
 - **Attached containers.** Containers attached to rather than created by the
   extension use a different authority (`attached-container+<hex of JSON>`).

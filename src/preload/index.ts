@@ -50,6 +50,10 @@ const api: BoxwardenApi = {
   buildProject: (id) => ipcRenderer.invoke(IPC.buildProject, id),
   addProjectRoot: () => ipcRenderer.invoke(IPC.addProjectRoot),
   removeProjectRoot: (root) => ipcRenderer.invoke(IPC.removeProjectRoot, root),
+  setRepositoryScanning: (enabled) => ipcRenderer.invoke(IPC.setRepositoryScanning, enabled),
+  // Ids again: a repository from the last scan, a command from the stored list.
+  openRepositoryTerminal: (id, terminalId, commandId) =>
+    ipcRenderer.invoke(IPC.openRepositoryTerminal, id, terminalId, commandId),
   listTerminals: () => ipcRenderer.invoke(IPC.listTerminals),
   openTerminal: (id, terminalId, commandId) =>
     ipcRenderer.invoke(IPC.openTerminal, id, terminalId, commandId),
@@ -76,6 +80,7 @@ const api: BoxwardenApi = {
   // No version argument — the main process dismisses whatever it last offered.
   dismissUpdate: () => ipcRenderer.invoke(IPC.dismissUpdate),
   setUpdateChecks: (enabled) => ipcRenderer.invoke(IPC.setUpdateChecks, enabled),
+  setUpdatePrereleases: (enabled) => ipcRenderer.invoke(IPC.setUpdatePrereleases, enabled),
   // No URL, file or version: the main process installs what its own release
   // manifest names, or nothing.
   downloadUpdate: () => ipcRenderer.invoke(IPC.downloadUpdate),

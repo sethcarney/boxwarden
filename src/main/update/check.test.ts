@@ -36,7 +36,7 @@ function checker(
     readonly now?: Date;
   } = {},
 ) {
-  let preferences: UpdatePreferences = options.preferences ?? { enabled: true };
+  let preferences: UpdatePreferences = options.preferences ?? { enabled: true, prereleases: false };
   const persist = vi.fn((next: UpdatePreferences) => {
     preferences = next;
   });
@@ -95,6 +95,7 @@ describe('UpdateChecker', () => {
       const { subject, fetchRelease } = checker({
         preferences: {
           enabled: true,
+          prereleases: false,
           lastCheckedAt: new Date('2026-08-03T09:00:00Z'),
           lastRelease: RELEASE,
         },
@@ -111,7 +112,11 @@ describe('UpdateChecker', () => {
 
     it('asks again once a day has passed', async () => {
       const { subject, fetchRelease } = checker({
-        preferences: { enabled: true, lastCheckedAt: new Date('2026-08-02T09:00:00Z') },
+        preferences: {
+          enabled: true,
+          prereleases: false,
+          lastCheckedAt: new Date('2026-08-02T09:00:00Z'),
+        },
       });
 
       await subject.status(false);
@@ -120,7 +125,12 @@ describe('UpdateChecker', () => {
 
     it('asks now when forced', async () => {
       const { subject, fetchRelease } = checker({
-        preferences: { enabled: true, lastCheckedAt: NOON, lastRelease: RELEASE },
+        preferences: {
+          enabled: true,
+          prereleases: false,
+          lastCheckedAt: NOON,
+          lastRelease: RELEASE,
+        },
       });
 
       await subject.status(true);
@@ -168,7 +178,7 @@ describe('UpdateChecker', () => {
 
     it('survives a later poll rather than being replaced by a stale "current"', async () => {
       const { subject } = checker({
-        preferences: { enabled: true, lastCheckedAt: NOON },
+        preferences: { enabled: true, prereleases: false, lastCheckedAt: NOON },
         fetchRelease: () => Promise.reject(new Error('offline')),
       });
 
@@ -228,7 +238,7 @@ describe('UpdateChecker', () => {
 
     it('looks straight away when turned back on', async () => {
       const { subject, fetchRelease } = checker({
-        preferences: { enabled: false, lastCheckedAt: NOON },
+        preferences: { enabled: false, prereleases: false, lastCheckedAt: NOON },
       });
 
       const status = await subject.setEnabled(true);
@@ -236,6 +246,71 @@ describe('UpdateChecker', () => {
       // Answering "is there an update?" tomorrow is not answering it.
       expect(fetchRelease).toHaveBeenCalledTimes(1);
       expect(status.outcome).toMatchObject({ kind: 'available' });
+    });
+  });
+
+  describe('prerelease versions', () => {
+    const CANDIDATE: Release = {
+      version: '1.3.0-rc.1',
+      tag: 'v1.3.0-rc.1',
+      url: `${RELEASE_URL_PREFIX}tag/v1.3.0-rc.1`,
+      assets: [],
+      prerelease: true,
+    };
+
+    it('asks for stable releases only, unless the user opted in', async () => {
+      const { subject, fetchRelease } = checker();
+      const status = await subject.status(false);
+
+      expect(fetchRelease).toHaveBeenCalledWith(false);
+      expect(status.prereleases).toBeUndefined();
+    });
+
+    it('opts in, writes it down, and looks again at once', async () => {
+      const { subject, fetchRelease, saved } = checker({
+        preferences: { enabled: true, prereleases: false, lastCheckedAt: NOON },
+        release: CANDIDATE,
+      });
+
+      const status = await subject.setPrereleases(true);
+
+      expect(saved().prereleases).toBe(true);
+      // Inside the daily window, and asked anyway: the question just changed.
+      expect(fetchRelease).toHaveBeenCalledWith(true);
+      expect(status.prereleases).toBe(true);
+      expect(status.outcome).toMatchObject({ kind: 'available', release: CANDIDATE });
+    });
+
+    /** Opting out must not leave a candidate on offer from the remembered check. */
+    it('stops offering a remembered prerelease once opted out', async () => {
+      const { subject } = checker({
+        preferences: {
+          enabled: true,
+          prereleases: true,
+          lastCheckedAt: NOON,
+          lastRelease: CANDIDATE,
+        },
+        // What `/releases/latest` says once prereleases are not asked for.
+        release: undefined,
+      });
+      expect((await subject.status(false)).outcome.kind).toBe('available');
+
+      const status = await subject.setPrereleases(false);
+
+      expect(status.outcome).toEqual({ kind: 'current' });
+      expect(status.prereleases).toBeUndefined();
+    });
+
+    it('does not turn checks on', async () => {
+      const { subject, fetchRelease } = checker({
+        preferences: { enabled: false, prereleases: false },
+      });
+
+      const status = await subject.setPrereleases(true);
+
+      expect(status.outcome).toEqual({ kind: 'disabled' });
+      expect(status.prereleases).toBe(true);
+      expect(fetchRelease).not.toHaveBeenCalled();
     });
   });
 });

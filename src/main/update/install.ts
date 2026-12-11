@@ -28,6 +28,7 @@ import { clampPercent } from '../../models/index.js';
 export interface UpdaterLike {
   autoDownload: boolean;
   autoInstallOnAppQuit: boolean;
+  allowPrerelease: boolean;
   on(event: 'download-progress', listener: (progress: { percent: number }) => void): unknown;
   on(event: 'update-downloaded', listener: () => void): unknown;
   on(event: 'error', listener: (error: Error) => void): unknown;
@@ -49,8 +50,11 @@ export class SelfUpdater implements UpdateInstaller {
   readonly #updater: UpdaterLike;
   #state: UpdateInstall = { kind: 'idle' };
 
-  constructor(updater: UpdaterLike) {
+  readonly #allowPrerelease: () => boolean;
+
+  constructor(updater: UpdaterLike, allowPrerelease: () => boolean = () => false) {
     this.#updater = updater;
+    this.#allowPrerelease = allowPrerelease;
     updater.autoDownload = false;
     // Once a download has finished, quitting the app installs it. That is the
     // behaviour the Restart button merely brings forward.
@@ -93,6 +97,11 @@ export class SelfUpdater implements UpdateInstaller {
       // than the API the banner was built from. They can disagree: a release
       // published without its `latest*.yml` is one the banner announces and
       // the updater cannot see.
+      //
+      // Set on every fetch, both ways. The updater's own default is "on if
+      // the running version is a prerelease", which would keep somebody on a
+      // release candidate receiving candidates after they opted out.
+      this.#updater.allowPrerelease = this.#allowPrerelease();
       const result = await this.#updater.checkForUpdates();
       if (result?.isUpdateAvailable !== true) {
         this.#fail(

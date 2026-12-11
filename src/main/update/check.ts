@@ -37,8 +37,11 @@ export interface UpdateCheckerOptions {
    * A parameter rather than a call to `update/github.ts` inside, so that the
    * daily gate, the cache and the dismissal can be tested without a network or
    * an Electron runtime.
+   *
+   * `allowPrerelease` is the user's opt-in, read from preferences at the
+   * moment of the check.
    */
-  fetchRelease(): Promise<Release | undefined>;
+  fetchRelease(allowPrerelease: boolean): Promise<Release | undefined>;
   /** The clock, as a parameter — the same convention as `relativeTime(now)`. */
   now(): Date;
   preferences(): UpdatePreferences;
@@ -65,6 +68,12 @@ export interface UpdatesContext {
   status(force: boolean): Promise<UpdateStatus>;
   dismiss(): Promise<UpdateStatus>;
   setEnabled(enabled: boolean): Promise<UpdateStatus>;
+  /**
+   * Opt in to, or out of, prerelease versions, and look again at once: the
+   * answer to "is there an update?" has just changed. It does not turn checks
+   * on; with checks off this answers `disabled` like any other ask.
+   */
+  setPrereleases(enabled: boolean): Promise<UpdateStatus>;
 }
 
 export class UpdateChecker implements UpdatesContext {
@@ -96,7 +105,24 @@ export class UpdateChecker implements UpdatesContext {
     return this.#options.currentVersion;
   }
 
+  /**
+   * Every answer says whether prereleases are on. The Settings switch renders
+   * from the status, so an arm that left it off would flip the switch back.
+   */
   async status(force = false): Promise<UpdateStatus> {
+    const status = await this.#status(force);
+    return this.#options.preferences().prereleases ? { ...status, prereleases: true } : status;
+  }
+
+  async setPrereleases(enabled: boolean): Promise<UpdateStatus> {
+    const preferences = this.#options.preferences();
+    this.#options.persist({ ...preferences, prereleases: enabled });
+    // A failure remembered from before the switch is about the other question.
+    this.#last = undefined;
+    return await this.status(true);
+  }
+
+  async #status(force: boolean): Promise<UpdateStatus> {
     if (!this.#options.supported) {
       return {
         currentVersion: this.#options.currentVersion,
@@ -177,11 +203,13 @@ export class UpdateChecker implements UpdatesContext {
   async #fetchAndFold(preferences: UpdatePreferences): Promise<UpdateStatus> {
     const checkedAt = this.#options.now();
     try {
-      const release = await this.#options.fetchRelease();
+      const release = await this.#options.fetchRelease(preferences.prereleases);
       // Written down BEFORE folding, so tomorrow's launch — and a relaunch ten
       // minutes from now — start from what was actually found.
       this.#options.persist({
-        ...preferences,
+        // Re-read, not the copy this check started with: a preference
+        // changed while the request was in flight must not be written back.
+        ...this.#options.preferences(),
         lastCheckedAt: checkedAt,
         ...(release === undefined ? {} : { lastRelease: release }),
       });
@@ -218,6 +246,7 @@ export class UpdateChecker implements UpdatesContext {
       installKind: this.#options.installKind,
       arch: this.#options.arch,
       release: preferences.lastRelease,
+      allowPrerelease: preferences.prereleases,
       ...(preferences.dismissedVersion === undefined
         ? {}
         : { dismissedVersion: preferences.dismissedVersion }),
