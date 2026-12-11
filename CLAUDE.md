@@ -119,7 +119,7 @@ genuinely differ:
 | `useClaudeStatus` | Claude Code presence per container                                                          | polled every 15s           |
 | `useGitStatus`    | the branch each workspace folder is on                                                      | polled every 30s           |
 | `useBranches`     | the open branch menu, its listing, and switching                                            | on click only              |
-| `useUpdate`       | the release check: banner, footer line, dismiss, off switch                                 | asked hourly, GitHub daily |
+| `useUpdate`       | the release check: banner, footer line, dismiss, the checks and prerelease switches         | asked hourly, GitHub daily |
 | `useAdvisories`   | which advice is hidden, and which screen is showing                                         | never touches IPC          |
 | `useTheme`        | layout, theme and button style, persisted to localStorage                                   | never touches IPC          |
 
@@ -153,7 +153,7 @@ Four conventions hold this together:
   is an arm of `UpdateStatus` instead, so it renders where the answer would
   have.
 
-**The IPC surface is thirty-one narrow verbs**, see `src/shared/ipc.ts`, all
+**The IPC surface is thirty-two narrow verbs**, see `src/shared/ipc.ts`, all
 declared as a `BoxwardenApi` interface consumed by the renderer without
 importing Electron. They fall into three groups by cadence:
 
@@ -186,7 +186,7 @@ importing Electron. They fall into three groups by cadence:
 - **The host's checkouts, polled every 30s**: `gitStatus`.
 - **One checkout, on a click**: `listBranches`, `switchBranch`.
 - **The release check, asked hourly and answered from GitHub once a day**:
-  `updateStatus`, `dismissUpdate`, `setUpdateChecks`.
+  `updateStatus`, `dismissUpdate`, `setUpdateChecks`, `setUpdatePrereleases`.
 - **Installing an update, on a click**: `downloadUpdate`, `installUpdate`.
   They fetch and run a file, which no combination of the other verbs can.
 
@@ -201,8 +201,8 @@ its Docker traffic by the number of live containers, and folding in `gitStatus`
 would put a `stat` per container — possibly over a network share — behind a
 poll that runs seven hundred times an hour. The update verbs
 clear two of the three between them: `updateStatus` is the slowest cadence in
-the app (an HTTP request, daily), and `dismissUpdate` and `setUpdateChecks`
-write preferences that outlive the call. **A new verb has to clear one of those
+the app (an HTTP request, daily), and `dismissUpdate`, `setUpdateChecks` and
+`setUpdatePrereleases` write preferences that outlive the call. **A new verb has to clear one of those
 three bars**, and clearing one is necessary, not sufficient. An earlier set of
 download verbs cleared the third bar squarely and was still removed; see "The
 release check" below for what was wrong with it and what replaced it. Lifecycle actions return failure as
@@ -440,7 +440,7 @@ of the story on a machine where nothing has been built yet.
 
 **Off by default.** boxwarden is a list of dev containers, and a home
 directory holds far more plain checkouts than containerised ones. Turned on in
-Preferences, the project scan also collects folders holding a `.git` entry and
+Settings, the project scan also collects folders holding a `.git` entry and
 no dev container config, and a fifth screen, Repositories, lists them.
 `src/models/repository.ts` is the model, `scan.ts` the walk,
 `src/main/terminal/host-command.ts` the pure argv, `useProjects` the state,
@@ -596,7 +596,7 @@ parsing, `useTerminals` the lists, `useCommandDraft` the add/edit form,
 `presenters.ts` what a card draws.
 
 - **Two scopes, and nothing by default.** A GLOBAL command is on every
-  container and is edited on the Preferences screen; a CONTAINER command is on
+  container and is edited on the Settings screen; a CONTAINER command is on
   one card and is edited from that card's `+` popover. Both are lists, so a
   container can have several. `COMMAND_PRESETS` (Claude Code, Codex, Gemini
   CLI, Copilot CLI) are one-click offers in the editor and are never added for
@@ -1011,6 +1011,27 @@ the commands to check them are in the release notes, where a network that blocks
 Sigstore costs a user one manual step instead of the whole update path. See
 `docs/supply-chain.md`.
 
+**Prerelease versions are an opt-in, off by default**, switched on the Settings
+screen and held in `preferences.json` as `updates.prereleases`.
+
+- **Opted out, the question is `/releases/latest`**, which GitHub itself
+  answers without prereleases. Opted in, it is the first page of `/releases`,
+  and `parseReleaseList` picks the newest BY VERSION, not by position: the list
+  is ordered by creation date, and a patch to an old line can be created after
+  a candidate for the next one.
+- **A prerelease is known by its version as well as GitHub's flag.**
+  `v1.3.0-rc.1` published without the box ticked is still a candidate.
+  A draft is refused whatever the setting.
+- **`foldUpdateStatus` checks again.** The remembered release in
+  `preferences.json` may be a candidate from before the user opted out, so a
+  prerelease `Release` folds to `current` unless `allowPrerelease` is set.
+- **Changing the switch forces a check**, because the question changed. It does
+  not turn checks on: with checks off the answer is still `disabled`.
+- **`electron-updater` is told separately**, on every fetch
+  (`updater.allowPrerelease`). Left alone it decides from the RUNNING version,
+  so a user on a candidate would be kept on candidates after opting out.
+- **Not yet run against a real prerelease.** The app has never published one.
+
 Five things the check breaks on if they are forgotten:
 
 - **A prerelease sorts BELOW the release it leads to.** Backwards, and everyone
@@ -1045,16 +1066,21 @@ Three layouts (`grid`, the default, `list`, `rows`), three themes (`auto`, the
 default, `dark`, `light`) and two button styles (`words`, the default, `icons`),
 typed and parsed in `src/renderer/view.ts`.
 
-- **The shell is a sidebar and a page.** `views/AppSidebar.tsx` holds the four
-  screens (Containers, Not built yet, Setup, Preferences), a fifth (Repositories)
-  once plain repositories are turned on, the engine picker,
+- **The shell is a sidebar and a page.** `views/AppSidebar.tsx` holds the five
+  screens (Containers, Not built yet, Setup, Preferences, Settings), a sixth
+  (Repositories) once plain repositories are turned on, the engine picker,
   and what is true right now: the engine, the last scan, the update line. It
   replaced a header and a footer that split controls by position rather than
   meaning. `AppPage` in `useAdvisories` names the screen. Below 760px the rail
   folds into a bar across the top with the same markup.
-- **Things set once live on the Preferences screen** (`views/PreferencesView.tsx`):
-  theme, layout, button style, editor, terminal. It adds no state; it binds
-  `useTheme`, `useEditors` and `useTerminals` exactly as the old pickers did.
+- **Preferences and Settings are two screens, split by who reads the value.**
+  Preferences (`views/PreferencesView.tsx`) is how the app looks and which
+  tools it opens: theme, layout, button style, editor, terminal. Settings
+  (`views/SettingsView.tsx`) is what the app does, all of it held by the main
+  process in `preferences.json`: plain git repositories, the global commands,
+  update checks and prerelease versions. A new option goes on Settings when
+  the main process decides something from it. Neither adds state. Settings
+  binds `useProjects`, `useTerminals` and `useUpdate`. Preferences binds `useTheme`, `useEditors` and `useTerminals`.
 - **The button style changes what is drawn, never what a control is.**
   `components/ActionLabel.tsx` keeps the words in the DOM in both styles
   (visually hidden under `icons`), so the accessible name is identical and the

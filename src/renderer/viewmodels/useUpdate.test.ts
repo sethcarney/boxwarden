@@ -265,4 +265,50 @@ describe('useUpdate', () => {
       expect(api.updateStatus.mock.calls.length).toBe(asked);
     });
   });
+
+  describe('the Settings switches', () => {
+    it('reads prereleases as off unless the status says otherwise', async () => {
+      const { result } = renderHook(() => useUpdate(fakeApi(), NOW, NEVER));
+      await waitFor(() => {
+        expect(result.current.summary.label).toContain('up to date');
+      });
+      expect(result.current.prereleases).toBe(false);
+      expect(result.current.checksEnabled).toBe(true);
+    });
+
+    /** The switch shows the main process's answer, never the click. */
+    it('asks the main process to opt in, and renders what it answers', async () => {
+      const api = fakeApi();
+      api.setUpdatePrereleases.mockResolvedValue({
+        currentVersion: '1.1.0',
+        outcome: { kind: 'current' },
+        prereleases: true,
+      });
+      const { result } = renderHook(() => useUpdate(api, NOW, NEVER));
+
+      act(() => {
+        result.current.setPrereleases(true);
+      });
+
+      await waitFor(() => {
+        expect(result.current.prereleases).toBe(true);
+      });
+      expect(api.setUpdatePrereleases).toHaveBeenCalledWith(true);
+    });
+
+    it('reports checks as off when the status is disabled', async () => {
+      const api = fakeApi({ update: { currentVersion: '1.1.0', outcome: { kind: 'disabled' } } });
+      const { result } = renderHook(() => useUpdate(api, NOW, NEVER));
+      await waitFor(() => {
+        expect(result.current.checksEnabled).toBe(false);
+      });
+
+      act(() => {
+        result.current.setChecks(true);
+      });
+      await waitFor(() => {
+        expect(api.setUpdateChecks).toHaveBeenCalledWith(true);
+      });
+    });
+  });
 });

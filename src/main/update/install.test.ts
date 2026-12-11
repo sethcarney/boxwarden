@@ -150,4 +150,29 @@ describe('SelfUpdater', () => {
     installer.install();
     expect(fake.spies.quitAndInstall).toHaveBeenCalledWith(true, true);
   });
+
+  /** The updater's own default follows the running version, not the user's choice. */
+  it('tells the updater whether prereleases count, on every fetch', async () => {
+    let allowed = true;
+    const fake = fakeUpdater();
+    const installer = new SelfUpdater(fake.updater, () => allowed);
+
+    installer.download();
+    await settle();
+    expect(fake.updater.allowPrerelease).toBe(true);
+
+    fake.fail(new Error('offline'));
+    await settle();
+    allowed = false;
+    installer.download();
+    await settle();
+    expect(fake.updater.allowPrerelease).toBe(false);
+  });
+
+  it('leaves prereleases out unless told otherwise', async () => {
+    const fake = fakeUpdater();
+    new SelfUpdater(fake.updater).download();
+    await settle();
+    expect(fake.updater.allowPrerelease).toBe(false);
+  });
 });

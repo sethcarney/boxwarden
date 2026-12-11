@@ -238,6 +238,7 @@ export const IPC = {
   updateStatus: 'boxwarden:update-status',
   dismissUpdate: 'boxwarden:dismiss-update',
   setUpdateChecks: 'boxwarden:set-update-checks',
+  setUpdatePrereleases: 'boxwarden:set-update-prereleases',
   downloadUpdate: 'boxwarden:download-update',
   installUpdate: 'boxwarden:install-update',
 } as const;
@@ -584,6 +585,13 @@ export interface BoxwardenApi {
 
   /** Turn the daily check off, or back on — persisted, and checked immediately when on. */
   setUpdateChecks(enabled: boolean): Promise<UpdateStatus>;
+
+  /**
+   * Opt in to prerelease versions, or back out. Off by default, persisted,
+   * and checked again immediately. A boolean and nothing else: the renderer
+   * cannot name a version or a channel, only say whether prereleases count.
+   */
+  setUpdatePrereleases(enabled: boolean): Promise<UpdateStatus>;
 
   /**
    * Fetch the update on offer, on an install kind that can replace itself.

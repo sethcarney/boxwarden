@@ -106,4 +106,12 @@ describe('AppSidebar', () => {
     await userEvent.click(entry);
     expect(onNavigate).toHaveBeenCalledWith('repositories');
   });
+
+  /** Two screens, because they are two things: how it looks, and what it does. */
+  it('offers Preferences and Settings separately', async () => {
+    const { onNavigate } = renderSidebar();
+    expect(screen.getByRole('button', { name: 'Preferences' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(onNavigate).toHaveBeenCalledWith('settings');
+  });
 });

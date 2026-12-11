@@ -1,11 +1,5 @@
-import type {
-  EditorId,
-  TerminalCommand,
-  TerminalCommandDraft,
-  TerminalId,
-} from '../../models/index.js';
+import type { EditorId, TerminalId } from '../../models/index.js';
 import type { EditorOption, TerminalOption } from '../../shared/ipc.js';
-import { CommandEditor } from '../components/CommandEditor.js';
 import { ViewPicker } from '../components/ViewPicker.js';
 import type { ButtonStyle, ViewPreferences } from '../view.js';
 import { BUTTON_STYLES } from '../view.js';
@@ -20,11 +14,6 @@ interface Props {
   readonly terminalId: TerminalId | undefined;
   readonly showTerminalPicker: boolean;
   readonly onChooseTerminal: (id: TerminalId) => void;
-  readonly globalCommands: readonly TerminalCommand[];
-  readonly onChangeGlobalCommands: (commands: readonly TerminalCommandDraft[]) => void;
-  /** Whether plain git repositories are listed. Off by default. */
-  readonly repositoriesEnabled?: boolean;
-  readonly onSetRepositoriesEnabled?: (enabled: boolean) => void;
 }
 
 const BUTTON_LABELS: Record<ButtonStyle, { readonly label: string; readonly hint: string }> = {
@@ -36,7 +25,11 @@ const BUTTON_LABELS: Record<ButtonStyle, { readonly label: string; readonly hint
 };
 
 /**
- * The things chosen once and then left alone.
+ * How boxwarden looks and which tools it opens: taste, not behaviour.
+ *
+ * What the app DOES, which features are on, what it runs and whether it
+ * updates, is the Settings screen. The two were one page, and a theme picker
+ * sat above a switch that decides whether a shell command runs on the host.
  *
  * They were spread across a footer bar, where "which editor" sat beside "how
  * long ago was the scan" as though the two were the same kind of fact. A
@@ -57,10 +50,6 @@ export function PreferencesView({
   terminalId,
   showTerminalPicker,
   onChooseTerminal,
-  globalCommands,
-  onChangeGlobalCommands,
-  repositoriesEnabled = false,
-  onSetRepositoriesEnabled,
 }: Props) {
   return (
     <div className="prefs">
@@ -153,57 +142,6 @@ export function PreferencesView({
             </label>
           </div>
         )}
-      </section>
-
-      {onSetRepositoriesEnabled !== undefined && (
-        <section className="panel" aria-label="Repositories">
-          <h2>Repositories</h2>
-
-          <div className="pref">
-            <div className="pref-text">
-              <span className="pref-name">Plain git repositories</span>
-              <span className="pref-hint">
-                Also list git repositories that have no dev container, on a Repositories screen of
-                their own. Opening one, its terminal and its commands all run on this machine, not
-                in a container. Off unless you turn it on.
-              </span>
-            </div>
-            <div className="segmented" role="group" aria-label="Plain git repositories">
-              <button
-                type="button"
-                className={repositoriesEnabled ? 'segment' : 'segment segment-on'}
-                aria-pressed={!repositoriesEnabled}
-                onClick={() => {
-                  onSetRepositoriesEnabled(false);
-                }}
-              >
-                Off
-              </button>
-              <button
-                type="button"
-                className={repositoriesEnabled ? 'segment segment-on' : 'segment'}
-                aria-pressed={repositoriesEnabled}
-                onClick={() => {
-                  onSetRepositoriesEnabled(true);
-                }}
-              >
-                On
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      <section className="panel" aria-label="Commands">
-        <h2>Commands</h2>
-        <p className="pref-hint command-intro">
-          A command is a button that opens a terminal in a container and runs something in it, then
-          leaves you in the shell. The ones here are global: every running container gets them,
-          marked with a globe. Commands for a single container are added from its card. With plain
-          git repositories turned on, each repository gets the global ones too, and there they run
-          on this machine.
-        </p>
-        <CommandEditor scope="global" commands={globalCommands} onChange={onChangeGlobalCommands} />
       </section>
     </div>
   );

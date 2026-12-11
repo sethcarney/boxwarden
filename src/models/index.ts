@@ -189,6 +189,9 @@ export {
   parseVersion,
   pickAsset,
   updateInstructions,
+  RELEASES_API_URL,
+  isPrereleaseVersion,
+  parseReleaseList,
 } from './update.js';
 
 export type {

@@ -9,7 +9,9 @@ import {
   isCheckDue,
   isNewerVersion,
   normaliseVersion,
+  isPrereleaseVersion,
   parseRelease,
+  parseReleaseList,
   parseStoredRelease,
   parseUpdatePreferences,
   parseVersion,
@@ -401,9 +403,9 @@ describe('isCheckDue', () => {
 
 describe('parseUpdatePreferences', () => {
   it('defaults to checking, for a file written before this feature existed', () => {
-    expect(parseUpdatePreferences(undefined)).toEqual({ enabled: true });
-    expect(parseUpdatePreferences({})).toEqual({ enabled: true });
-    expect(parseUpdatePreferences('nonsense')).toEqual({ enabled: true });
+    expect(parseUpdatePreferences(undefined)).toEqual({ enabled: true, prereleases: false });
+    expect(parseUpdatePreferences({})).toEqual({ enabled: true, prereleases: false });
+    expect(parseUpdatePreferences('nonsense')).toEqual({ enabled: true, prereleases: false });
   });
 
   it('turns checks off only on an explicit false', () => {
@@ -458,5 +460,110 @@ describe('clampPercent', () => {
   it('answers 0 for something that is not a number at all', () => {
     expect(clampPercent(Number.NaN)).toBe(0);
     expect(clampPercent(Number.POSITIVE_INFINITY)).toBe(0);
+  });
+});
+
+describe('prerelease versions', () => {
+  const payload = (tag: string, extra: Record<string, unknown> = {}) => ({
+    tag_name: tag,
+    html_url: `${RELEASE_URL_PREFIX}tag/${tag}`,
+    assets: [],
+    ...extra,
+  });
+
+  it('knows a prerelease by its version', () => {
+    expect(isPrereleaseVersion('v1.3.0-rc.1')).toBe(true);
+    expect(isPrereleaseVersion('1.3.0')).toBe(false);
+    expect(isPrereleaseVersion('nonsense')).toBe(false);
+  });
+
+  it('refuses a prerelease unless the user opted in', () => {
+    const candidate = payload('v1.3.0-rc.1', { prerelease: true });
+    expect(parseRelease(candidate)).toBeUndefined();
+    expect(parseRelease(candidate, { allowPrerelease: true })).toMatchObject({
+      version: '1.3.0-rc.1',
+      prerelease: true,
+    });
+  });
+
+  /** Somebody forgot to tick the box on GitHub. The version still says what it is. */
+  it('treats a prerelease VERSION as one whatever GitHub\u2019s flag says', () => {
+    expect(parseRelease(payload('v1.3.0-beta.2'))).toBeUndefined();
+  });
+
+  it('never accepts a draft, opted in or not', () => {
+    expect(
+      parseRelease(payload('v1.3.0', { draft: true }), { allowPrerelease: true }),
+    ).toBeUndefined();
+  });
+
+  it('leaves a stable release unmarked', () => {
+    expect(parseRelease(payload('v1.2.0'), { allowPrerelease: true })).not.toHaveProperty(
+      'prerelease',
+    );
+  });
+
+  describe('parseReleaseList', () => {
+    /** By version, not by position: GitHub lists by creation date. */
+    it('picks the newest version, wherever it is in the list', () => {
+      const newest = parseReleaseList([
+        payload('v1.2.1'),
+        payload('v1.3.0-rc.1', { prerelease: true }),
+        payload('v1.2.0'),
+      ]);
+      expect(newest?.version).toBe('1.3.0-rc.1');
+    });
+
+    /** The final release outranks the candidates that led to it. */
+    it('prefers the release over its own candidates', () => {
+      const newest = parseReleaseList([
+        payload('v1.3.0-rc.2', { prerelease: true }),
+        payload('v1.3.0'),
+      ]);
+      expect(newest?.version).toBe('1.3.0');
+      expect(newest).not.toHaveProperty('prerelease');
+    });
+
+    it('skips drafts and entries it cannot read', () => {
+      const newest = parseReleaseList([
+        payload('v9.0.0', { draft: true }),
+        { message: 'Not Found' },
+        payload('v1.2.0'),
+      ]);
+      expect(newest?.version).toBe('1.2.0');
+    });
+
+    it('answers null for a repository with nothing usable, and undefined for a non-list', () => {
+      expect(parseReleaseList([])).toBeNull();
+      expect(parseReleaseList({ message: 'rate limited' })).toBeUndefined();
+    });
+  });
+
+  it('remembers that a stored release was a prerelease', () => {
+    const stored = { tag: 'v1.3.0-rc.1', url: `${RELEASE_URL_PREFIX}tag/v1.3.0-rc.1`, assets: [] };
+    expect(parseStoredRelease(stored)?.prerelease).toBe(true);
+  });
+
+  it('does not offer a remembered prerelease to somebody who opted out', () => {
+    const candidate: Release = {
+      version: '1.3.0-rc.1',
+      tag: 'v1.3.0-rc.1',
+      url: `${RELEASE_URL_PREFIX}tag/v1.3.0-rc.1`,
+      assets: [],
+      prerelease: true,
+    };
+    const facts = { currentVersion: '1.2.0', installKind: 'deb' as const, arch: 'x64' };
+    const at = new Date('2026-08-03T12:00:00Z');
+
+    expect(foldUpdateStatus({ ...facts, release: candidate }, at).outcome.kind).toBe('current');
+    expect(
+      foldUpdateStatus({ ...facts, release: candidate, allowPrerelease: true }, at).outcome.kind,
+    ).toBe('available');
+  });
+
+  it('opts in only on an explicit true', () => {
+    expect(parseUpdatePreferences({ prereleases: true }).prereleases).toBe(true);
+    expect(parseUpdatePreferences({ prereleases: 'yes' }).prereleases).toBe(false);
+    expect(parseUpdatePreferences({}).prereleases).toBe(false);
   });
 });

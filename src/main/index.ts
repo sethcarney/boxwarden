@@ -361,7 +361,7 @@ void app.whenReady().then(async () => {
     new UpdateChecker({
       ...updateIdentity,
       supported: app.isPackaged,
-      fetchRelease: () => fetchLatestRelease(app.getVersion()),
+      fetchRelease: (allowPrerelease) => fetchLatestRelease(app.getVersion(), allowPrerelease),
       now: () => new Date(),
       preferences: () => preferences.updates,
       persist: (next) => {
@@ -378,7 +378,7 @@ void app.whenReady().then(async () => {
   const installer =
     fakeInstallerFromEnv(process.env) ??
     (app.isPackaged && canSelfUpdate(updateIdentity.installKind)
-      ? new SelfUpdater(electronUpdater.autoUpdater)
+      ? new SelfUpdater(electronUpdater.autoUpdater, () => preferences.updates.prereleases)
       : undefined);
 
   registerIpcHandlers({

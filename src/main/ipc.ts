@@ -1358,6 +1358,13 @@ export function registerIpcHandlers(context: IpcContext): void {
   );
 
   handle<UpdateStatus>(
+    IPC.setUpdatePrereleases,
+    // `=== true`: anything else opts OUT, never in.
+    async (enabled) => withInstall(await context.updates.setPrereleases(enabled === true)),
+    updateFailure,
+  );
+
+  handle<UpdateStatus>(
     IPC.downloadUpdate,
     // Gated on this process's own status: a download starts only while an
     // update is actually on offer, whatever the renderer believes.

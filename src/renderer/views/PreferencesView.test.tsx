@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { DEFAULT_VIEW } from '../view.js';
@@ -12,7 +12,6 @@ function renderPreferences(overrides: Partial<ComponentProps<typeof PreferencesV
     onChangeView: vi.fn(),
     onChooseEditor: vi.fn(),
     onChooseTerminal: vi.fn(),
-    onChangeGlobalCommands: vi.fn(),
   };
   render(
     <PreferencesView
@@ -25,7 +24,6 @@ function renderPreferences(overrides: Partial<ComponentProps<typeof PreferencesV
       terminals={[{ id: 'gnome-terminal', displayName: 'GNOME Terminal', available: true }]}
       terminalId="gnome-terminal"
       showTerminalPicker
-      globalCommands={[]}
       {...handlers}
       {...overrides}
     />,
@@ -78,33 +76,5 @@ describe('PreferencesView', () => {
   it('leaves the terminal picker out when there is nothing to choose between', () => {
     renderPreferences({ showTerminalPicker: false });
     expect(screen.queryByRole('combobox', { name: 'Terminal' })).toBeNull();
-  });
-
-  it('lists the global commands', () => {
-    renderPreferences({
-      globalCommands: [{ id: 'g1', label: 'Claude Code', command: 'claude', icon: 'claude' }],
-    });
-    expect(screen.getByRole('button', { name: 'Edit Claude Code' })).toBeDefined();
-  });
-
-  /** A preset is one click, and what goes back is the whole next list. */
-  it('adds a preset to the global list in one click', async () => {
-    const { onChangeGlobalCommands } = renderPreferences();
-    await userEvent.click(screen.getByRole('button', { name: 'Claude Code' }));
-    expect(onChangeGlobalCommands).toHaveBeenCalledWith([
-      { label: 'Claude Code', command: 'claude', icon: 'claude' },
-    ]);
-  });
-
-  it('shows plain repositories as off by default, and asks to turn them on', async () => {
-    const onSetRepositoriesEnabled = vi.fn();
-    renderPreferences({ onSetRepositoriesEnabled });
-    const group = screen.getByRole('group', { name: 'Plain git repositories' });
-    expect(within(group).getByRole('button', { name: 'Off' }).getAttribute('aria-pressed')).toBe(
-      'true',
-    );
-
-    await userEvent.click(within(group).getByRole('button', { name: 'On' }));
-    expect(onSetRepositoriesEnabled).toHaveBeenCalledWith(true);
   });
 });

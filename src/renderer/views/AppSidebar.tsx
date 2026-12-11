@@ -130,6 +130,17 @@ export function AppSidebar({
         >
           Preferences
         </button>
+        <button
+          type="button"
+          className={page === 'settings' ? 'nav-item nav-item-on' : 'nav-item'}
+          aria-current={page === 'settings' ? 'page' : undefined}
+          title="Which features are on, the global commands, and updates."
+          onClick={() => {
+            onNavigate('settings');
+          }}
+        >
+          Settings
+        </button>
       </nav>
 
       <div className="side-settings">

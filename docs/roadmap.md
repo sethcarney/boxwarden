@@ -17,7 +17,13 @@ unblocks the most.
   CLI (`devcontainer up`, with `--remove-existing-container` for Rebuild),
   gated on a third environment probe for the `devcontainer` binary and refused
   with the reason where it cannot work (WSL workspaces, missing CLI).
-- **Plain git repositories, opt-in.** Turned on in Preferences, checkouts with
+- **Prerelease versions, opt-in.** A switch on the Settings screen makes the
+  release check consider release candidates and betas too. Off by default. Not
+  yet run against a real prerelease, because none has been published.
+- **Settings, split from Preferences.** Preferences is how the app looks and
+  which tools it opens; Settings is what it does (plain repositories, global
+  commands, updates).
+- **Plain git repositories, opt-in.** Turned on in Settings, checkouts with
   no dev container get a Repositories screen of their own: open in the editor,
   open a terminal in the folder, run a global command there, and see the
   branch. All of it runs on the host, and every row says so. Unit tested on

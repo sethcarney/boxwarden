@@ -9,6 +9,7 @@ import { NoticeBar } from './NoticeBar.js';
 import { PreferencesView } from './PreferencesView.js';
 import { ProjectsView } from './ProjectsView.js';
 import { RepositoriesView } from './RepositoriesView.js';
+import { SettingsView } from './SettingsView.js';
 import { SetupView } from './SetupView.js';
 
 /** The heading over each screen. A table, like `ViewPicker`'s labels: nothing here decides. */
@@ -18,6 +19,7 @@ const PAGE_TITLES: Record<AppPage, string> = {
   repositories: 'Repositories',
   setup: 'Setup',
   preferences: 'Preferences',
+  settings: 'Settings',
 };
 
 interface Props {
@@ -124,10 +126,18 @@ export function AppView({ vm }: Props) {
               terminalId={terminals.terminalId}
               showTerminalPicker={terminals.anyAvailable}
               onChooseTerminal={terminals.chooseTerminal}
+            />
+          ) : advisories.page === 'settings' ? (
+            <SettingsView
               globalCommands={terminals.globalCommands}
               onChangeGlobalCommands={terminals.setGlobalCommands}
               repositoriesEnabled={projects.repositoriesEnabled}
               onSetRepositoriesEnabled={projects.setRepositoriesEnabled}
+              updateChecks={update.checksEnabled}
+              onSetUpdateChecks={update.setChecks}
+              prereleases={update.prereleases}
+              onSetPrereleases={update.setPrereleases}
+              updateBusy={update.busy}
             />
           ) : (
             <ContainersView vm={vm} />
