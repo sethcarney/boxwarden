@@ -40,21 +40,21 @@ docker run -e GITHUB_AUTH_TOKEN="$(gh auth token)" \
 
 Every check that a file can answer, and the file that answers it.
 
-| Check                      | Answered by                                                                                         |
-| -------------------------- | --------------------------------------------------------------------------------------------------- |
-| **Dangerous-Workflow**     | No `pull_request_target` anywhere; no `${{ github.event.* }}` interpolated into a `run:` block      |
-| **Token-Permissions**      | Top-level `permissions:` on all four workflows; `contents: write` only in the one job that releases |
-| **Pinned-Dependencies**    | Every action pinned to a full commit SHA with a `# vX.Y.Z` comment; `bun install --frozen-lockfile` |
-| **Dependency-Update-Tool** | `.github/dependabot.yml` — bun, github-actions, devcontainers                                       |
-| **SAST**                   | `.github/workflows/codeql.yml`, `security-extended`, plus the type-aware ESLint in `bun run check`  |
-| **Fuzzing**                | fast-check property tests: `*.property.test.ts` beside the functions they cover                     |
-| **Security-Policy**        | [`SECURITY.md`](../SECURITY.md)                                                                     |
-| **License**                | `LICENSE` (MIT)                                                                                     |
-| **Binary-Artifacts**       | Nothing executable is committed; `resources/icon.png` is an image                                   |
-| **Signed-Releases**        | cosign bundles + SLSA provenance in `.github/workflows/release.yml`                                 |
-| **CI-Tests**               | `.github/workflows/check.yml` on every pull request                                                 |
-| **Vulnerabilities**        | Nothing to configure — Dependabot keeps the tree current, and this is what proves it                |
-| **Maintained**             | Nothing to configure — commit and issue activity over the last 90 days                              |
+| Check                      | Answered by                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------- |
+| **Dangerous-Workflow**     | No `pull_request_target` anywhere; no `${{ github.event.* }}` interpolated into a `run:` block          |
+| **Token-Permissions**      | Top-level `permissions:` on all five workflows; `contents: write` only in the jobs that tag and release |
+| **Pinned-Dependencies**    | Every action pinned to a full commit SHA with a `# vX.Y.Z` comment; `bun install --frozen-lockfile`     |
+| **Dependency-Update-Tool** | `.github/dependabot.yml` — bun, github-actions, devcontainers                                           |
+| **SAST**                   | `.github/workflows/codeql.yml`, `security-extended`, plus the type-aware ESLint in `bun run check`      |
+| **Fuzzing**                | fast-check property tests: `*.property.test.ts` beside the functions they cover                         |
+| **Security-Policy**        | [`SECURITY.md`](../SECURITY.md)                                                                         |
+| **License**                | `LICENSE` (MIT)                                                                                         |
+| **Binary-Artifacts**       | Nothing executable is committed; `resources/icon.png` is an image                                       |
+| **Signed-Releases**        | cosign bundles + SLSA provenance in `.github/workflows/release.yml`                                     |
+| **CI-Tests**               | `.github/workflows/check.yml` on every pull request                                                     |
+| **Vulnerabilities**        | Nothing to configure — Dependabot keeps the tree current, and this is what proves it                    |
+| **Maintained**             | Nothing to configure — commit and issue activity over the last 90 days                                  |
 
 Three of the eighteen cannot be answered from inside the repository at all:
 **Branch-Protection**, **Code-Review** and **CII-Best-Practices**. They are the
@@ -76,6 +76,28 @@ version comment together, so the pin does not become a fossil.
 download, and a SHA there resolves to nothing. That is documented upstream and
 the comment in `release.yml` says so, because it looks exactly like the mistake
 the rest of this file is about.
+
+### Dependency overrides
+
+`package.json` carries three `overrides`, and each one is HELD, not permanent.
+They exist because Scorecard's **Vulnerabilities** check reads `bun.lock`, and
+electron-builder pins ranges whose every release has an open advisory:
+
+| Override                                  | Why                                                       | Delete when                                  |
+| ----------------------------------------- | --------------------------------------------------------- | -------------------------------------------- |
+| `tar` to `^8.1.2`                         | `app-builder-lib` and `node-gyp` ask for `^7`, all flawed | both depend on `tar@^8` themselves           |
+| `app-builder-lib` > `minimatch` `^11`     | it asks for `^10`, flawed below 11.0.8                    | `app-builder-lib` depends on `minimatch@^11` |
+| `@electron/universal` > `minimatch` `^11` | it asks for `^9`, same advisories                         | `@electron/universal` does the same          |
+
+The `minimatch` overrides are scoped to those two packages on purpose. A global
+one would also replace the 3.x and 5.x copies under `@electron/asar`, `glob` and
+`filelist`, which are not affected and call an API that 11 no longer has.
+
+All three are build-time only: nothing here ships in `app.asar`. They cross a
+major version under electron-builder, so **after touching them, run
+`bun run dist:linux -- --publish never`**, not just `bun run check`. `tar@8`
+needs Node 22 or newer on the machine that builds. `bun audit` is the local
+equivalent of the Scorecard check.
 
 ## GitHub-side setup
 
@@ -256,6 +278,7 @@ by Vite, and are drawn by `src/renderer/components/EditorGlyph.tsx`,
 | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | VS Code, VS Code Insiders, the generic window                                               | [VS Code codicons](https://github.com/microsoft/vscode-codicons) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), **attribution required** |
 | The card action icons (open, focus, terminal, start, stop, force stop, remove, more, close) | [VS Code codicons](https://github.com/microsoft/vscode-codicons) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), **attribution required** |
+| The command icons a user can pick, and the globe marking a global command                   | [VS Code codicons](https://github.com/microsoft/vscode-codicons) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), **attribution required** |
 | Claude, GitHub Copilot, Gemini                                                              | [Simple Icons](https://simpleicons.org/)                         | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)                       |
 
 The codicons row is the one that obliges anything: CC BY 4.0 requires

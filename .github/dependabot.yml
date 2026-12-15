@@ -64,21 +64,6 @@ updates:
       - dependency-name: typescript
         versions: ['>= 7']
 
-      # Vite 8 and @vitejs/plugin-react 6 are one held item wearing two names.
-      # electron-vite 5 peers on `vite: ^5 || ^6 || ^7`, and under 8's rolldown
-      # backend its `externalizeDeps` silently no-ops, so the main build tries
-      # to bundle dockerode's native ssh2 bindings and fails. plugin-react 6
-      # peers on `vite: ^8` alone, so it cannot go first and cannot go alone.
-      #
-      # The full reasoning — including why the `external` array that makes the
-      # build pass is not the fix — is in the version note in
-      # electron.vite.config.ts. Delete both entries together, once
-      # electron-vite widens its peer range.
-      - dependency-name: vite
-        versions: ['>= 8']
-      - dependency-name: '@vitejs/plugin-react'
-        versions: ['>= 6']
-
   - package-ecosystem: github-actions
     directory: /
     schedule:

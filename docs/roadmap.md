@@ -17,6 +17,18 @@ unblocks the most.
   CLI (`devcontainer up`, with `--remove-existing-container` for Rebuild),
   gated on a third environment probe for the `devcontainer` binary and refused
   with the reason where it cannot work (WSL workspaces, missing CLI).
+- **Prerelease versions, opt-in.** A switch on the Settings screen makes the
+  release check consider release candidates and betas too. Off by default. Not
+  yet run against a real prerelease, because none has been published.
+- **Settings, split from Preferences.** Preferences is how the app looks and
+  which tools it opens; Settings is what it does (plain repositories, global
+  commands, updates).
+- **Plain git repositories, opt-in.** Turned on in Settings, checkouts with
+  no dev container get a Repositories screen of their own: open in the editor,
+  open a terminal in the folder, run a global command there, and see the
+  branch. All of it runs on the host, and every row says so. Unit tested on
+  every platform; only the Linux shell script has been run for real, and no
+  platform's terminal window has been opened from it yet.
 - Open in VS Code or VS Code Insiders via `vscode-remote://`, with a
   **Copy URI** fallback when launching fails. Cursor and Windsurf were
   supported and have been removed; see item 1.
@@ -28,9 +40,11 @@ unblocks the most.
 - **Open a terminal** in a running container, via `docker exec -it` in the
   user's own emulator, with a **Copy command** fallback. Twelve emulators
   across macOS, Linux and Windows, selected on the Preferences screen.
-- A per-container **startup command**, run inside the container before the
-  interactive shell. Persisted in `preferences.json` under the host folder, so a
-  rebuild does not lose it.
+- **Command buttons**: a terminal that opens already running something, then
+  hands over the shell. Global ones on every card and a container's own, each
+  with an icon, with one-click presets for the common agent CLIs and nothing
+  added by default. Persisted in `preferences.json`; a container's are filed
+  under the host folder, so a rebuild does not lose them.
 - Recovers the **WSL distribution** from bind-mount sources, so a path inside a
   distro is not displayed as a native Linux path.
 - A diagnostics screen naming every socket that was tried and why each failed.
@@ -89,7 +103,7 @@ things this document spent its first several revisions listing as unproven:
   records observed behaviour rather than an assumption.
 - Editor binary resolution against real installs.
 - `docker exec` landing an interactive shell in the container, as the container's
-  `remoteUser` and in its workspace folder, with the startup command running
+  `remoteUser` and in its workspace folder, with a command running
   first — in real emulators on all three platforms, `wt.exe` and the AppleScript
   pair included.
 - Claude Code presence and attached-editor detection against real process
@@ -399,6 +413,11 @@ plumbing the backend does not have yet.
 
 ## 9. Smaller things
 
+- **Plain repositories: what they do not do yet.** No per-repository commands
+  (global ones only), no branch menu (the chip is read-only there), no agent
+  or editor badges (those come from a container's process table), and the
+  macOS, Windows and WSL terminal paths are unproven on a real desktop.
+
 - **Attached containers.** Containers attached to rather than created by the
   extension use a different authority (`attached-container+<hex of JSON>`).
   Not handled.
@@ -430,17 +449,19 @@ plumbing the backend does not have yet.
   emulators; anything else needs a table entry. An explicit-path override
   (`BOXWARDEN_TERMINAL`) would close that without a code change, and the
   discovery type already has an `explicit-path` arm for it.
-- **Startup command history.** One command per container, overwritten in place.
-  No previous values, no per-project defaults, and no way to edit one from rows
-  layout — the field is hidden there because a text input does not fit on a
-  single-line row.
+- **Commands cannot be reordered.** A new one goes to the end of its list, and
+  the only way to move one is to remove it and add it again. There is also no
+  way to hide a global command on one container.
+- **The command buttons have only been run against fixtures on Linux.** The
+  launch underneath them is the Terminal button's, which is verified on all
+  three platforms; the editor, the popover and the id lookup are new.
 - **App-level tests.** `App.tsx` — polling, the busy set, group fan-out — has
   no test of its own; the pieces it composes are covered individually.
 - **Accessibility.** No keyboard shortcuts, no focus management, no screen
   reader pass.
 - **Window state.** Size and position are not persisted.
 - **CI on more than one OS.** `check.yml` runs the gate on every PR and on
-  pushes to `main`, and `release.yml` builds all three platforms on a tag — but
+  pushes to `main`, and `release.yml` builds all three platforms for every version bump — but
   the gate itself only ever runs on Linux. The Windows-specific code
   (`docker/wsl.ts`, the `wt.exe` and `conhost.exe` rows in
   `terminal/targets.ts`) now works on a real Windows machine, which is exactly
@@ -481,7 +502,7 @@ Items completed since the first MVP pass, kept for the record:
 - ~~Compose grouping~~.
 - ~~Copy the URI as a fallback~~ — now a labelled pair, so a failed terminal
   offers **Copy command** through the same slot.
-- ~~Open a terminal in a container~~, with a per-container startup command —
+- ~~Open a terminal in a container~~, with a per-container command —
   confirmed against real daemons and real emulators on all three platforms,
   including the two that have no CLI and are driven by AppleScript.
 - ~~Claude Code presence~~ and ~~attached-editor detection~~, from one

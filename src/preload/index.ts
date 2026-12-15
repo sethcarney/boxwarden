@@ -50,10 +50,17 @@ const api: BoxwardenApi = {
   buildProject: (id) => ipcRenderer.invoke(IPC.buildProject, id),
   addProjectRoot: () => ipcRenderer.invoke(IPC.addProjectRoot),
   removeProjectRoot: (root) => ipcRenderer.invoke(IPC.removeProjectRoot, root),
+  setRepositoryScanning: (enabled) => ipcRenderer.invoke(IPC.setRepositoryScanning, enabled),
+  // Ids again: a repository from the last scan, a command from the stored list.
+  openRepositoryTerminal: (id, terminalId, commandId) =>
+    ipcRenderer.invoke(IPC.openRepositoryTerminal, id, terminalId, commandId),
   listTerminals: () => ipcRenderer.invoke(IPC.listTerminals),
-  openTerminal: (id, terminalId) => ipcRenderer.invoke(IPC.openTerminal, id, terminalId),
-  getStartupCommands: () => ipcRenderer.invoke(IPC.getStartupCommands),
-  setStartupCommand: (id, command) => ipcRenderer.invoke(IPC.setStartupCommand, id, command),
+  openTerminal: (id, terminalId, commandId) =>
+    ipcRenderer.invoke(IPC.openTerminal, id, terminalId, commandId),
+  getCommands: () => ipcRenderer.invoke(IPC.getCommands),
+  setGlobalCommands: (commands) => ipcRenderer.invoke(IPC.setGlobalCommands, commands),
+  setContainerCommands: (id, commands) =>
+    ipcRenderer.invoke(IPC.setContainerCommands, id, commands),
   // An array crosses as a copy, so the main process cannot be handed a live
   // renderer object here — and it re-validates every id against its own last
   // container list regardless.
@@ -73,6 +80,7 @@ const api: BoxwardenApi = {
   // No version argument — the main process dismisses whatever it last offered.
   dismissUpdate: () => ipcRenderer.invoke(IPC.dismissUpdate),
   setUpdateChecks: (enabled) => ipcRenderer.invoke(IPC.setUpdateChecks, enabled),
+  setUpdatePrereleases: (enabled) => ipcRenderer.invoke(IPC.setUpdatePrereleases, enabled),
   // No URL, file or version: the main process installs what its own release
   // manifest names, or nothing.
   downloadUpdate: () => ipcRenderer.invoke(IPC.downloadUpdate),

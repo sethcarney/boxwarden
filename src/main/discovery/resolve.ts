@@ -26,7 +26,7 @@ const LOOKUP_TIMEOUT_MS = 2_000;
  * CVE-2024-27980, where a batch file's arguments could break out into cmd.exe),
  * and `shell: true` is exactly what the launchers must never do — the editor
  * URI carries a hex-encoded path originating from a container label, and the
- * terminal command carries a user-authored startup command. Treating a `.cmd`
+ * terminal command carries a user-authored command. Treating a `.cmd`
  * as a valid resolution just moves the failure to the launch, where it surfaces
  * as a bare "spawn EINVAL".
  */

@@ -41,24 +41,20 @@ function devMetaCsp(): Plugin {
  * The two halves want OPPOSITE dependency handling, which is the least
  * obvious thing in this file — see each block.
  *
- * Note on versions: Vite is pinned to 7.x. electron-vite 5 declares
- * `vite: ^5 || ^6 || ^7` and nothing wider, and under 8's rolldown backend
- * `externalizeDeps` below silently stops applying — the build then tries to
- * bundle dockerode's optional native ssh2 bindings into the main process and
- * fails on `cpu-features`.
+ * Note on versions: Vite 8 and electron-vite 6 travel together. Vite was held
+ * on 7.x for a long time because electron-vite 5 peered on `^5 || ^6 || ^7`
+ * and, under 8's rolldown backend, `externalizeDeps` below silently stopped
+ * applying: the build then tried to bundle dockerode's optional native ssh2
+ * bindings into the main process and failed on `cpu-features`. electron-vite 6
+ * peers on Vite 8 and the option applies again.
  *
- * A hand-written `external` array does make that build pass, and it is still
- * the wrong trade: `externalizeDeps` reads package.json, so a list replacing it
- * is one that has to be remembered, and the thing forgetting it produces is not
- * a build failure but a shipped main process with ssh2 bundled — i.e. an app
- * that works until someone points DOCKER_HOST at ssh://. The no-op is also
- * evidence that electron-vite's plugin no longer binds to Vite's build
- * pipeline, which is a claim about more than this one option, and `dev` is
- * where that would surface rather than in CI.
+ * The check that it does, worth repeating after any bump of either package:
+ * the built `out/main/index.js` must still say `from "dockerode"` and must
+ * not contain `ssh2`. A no-op there is not a build failure once something
+ * makes the bundle succeed; it is a shipped main process that works until
+ * someone points DOCKER_HOST at ssh://.
  *
- * So the pin holds until electron-vite widens the peer range. @vitejs/plugin-react
- * rides along: 6.x peers on `vite: ^8` alone, so it cannot be taken first.
- * Both are held off in .github/dependabot.yml, with the same reason.
+ * @vitejs/plugin-react 6 peers on `vite: ^8` alone, so it moves with them.
  */
 export default defineConfig({
   main: {
@@ -69,7 +65,7 @@ export default defineConfig({
       // someone points DOCKER_HOST at ssh://. External means it is require()d
       // from node_modules at runtime, which is what it expects.
       externalizeDeps: true,
-      rollupOptions: {
+      rolldownOptions: {
         input: { index: resolve(__dirname, 'src/main/index.ts') },
       },
     },
@@ -88,7 +84,7 @@ export default defineConfig({
       // and the symptom is an undefined `window.boxwarden` rather than an
       // error naming the cause.
       externalizeDeps: false,
-      rollupOptions: {
+      rolldownOptions: {
         input: { index: resolve(__dirname, 'src/preload/index.ts') },
         // A SANDBOXED preload must also be CommonJS — ESM preloads are only
         // supported with sandbox disabled, which is not a trade this app makes
@@ -105,7 +101,7 @@ export default defineConfig({
     root: resolve(__dirname, 'src/renderer'),
     plugins: [react(), devMetaCsp()],
     build: {
-      rollupOptions: {
+      rolldownOptions: {
         input: { index: resolve(__dirname, 'src/renderer/index.html') },
       },
     },

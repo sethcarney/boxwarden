@@ -10,6 +10,9 @@ import type {
   GitStatus,
   ProjectId,
   ProjectScan,
+  RepositoryId,
+  TerminalCommandDraft,
+  TerminalCommands,
   TerminalId,
   UpdateStatus,
 } from '../../models/index.js';
@@ -21,6 +24,7 @@ import type {
   EditorOption,
   GitStatusMap,
   OpenInEditorResult,
+  CommandsResult,
   OpenTerminalResult,
   ProjectRootsResult,
   TerminalOption,
@@ -90,6 +94,8 @@ export function projectScan(overrides: Partial<ProjectScan> = {}): ProjectScan {
     scannedAt: new Date('2026-08-01T12:00:00Z'),
     roots: [{ path: '/home/dev', source: 'default', found: 0 }],
     projects: [],
+    repositories: [],
+    repositoriesEnabled: false,
     truncated: false,
     elapsedMs: 40,
     ...overrides,
@@ -109,20 +115,32 @@ export interface FakeApi extends BoxwardenApi {
   openInEditor: Mock<(id: ContainerId, editorId: EditorId) => Promise<OpenInEditorResult>>;
   readonly selectEngine: Mock<(selection: EngineSelection) => Promise<ActionResult>>;
   readonly scanProjects: Mock<() => Promise<ProjectScan>>;
-  openProject: Mock<(id: ProjectId, editorId: EditorId) => Promise<OpenInEditorResult>>;
+  openProject: Mock<
+    (id: ProjectId | RepositoryId, editorId: EditorId) => Promise<OpenInEditorResult>
+  >;
+  readonly setRepositoryScanning: Mock<(enabled: boolean) => Promise<ActionResult>>;
+  openRepositoryTerminal: Mock<
+    (id: RepositoryId, terminalId: TerminalId, commandId?: string) => Promise<OpenTerminalResult>
+  >;
   readonly addProjectRoot: Mock<() => Promise<ProjectRootsResult>>;
   readonly removeProjectRoot: Mock<(root: string) => Promise<ProjectRootsResult>>;
   readonly listTerminals: Mock<() => Promise<readonly TerminalOption[]>>;
-  openTerminal: Mock<(id: ContainerId, terminalId: TerminalId) => Promise<OpenTerminalResult>>;
-  readonly getStartupCommands: Mock<() => Promise<Readonly<Record<string, string>>>>;
-  setStartupCommand: Mock<(id: ContainerId, command: string) => Promise<ActionResult>>;
+  openTerminal: Mock<
+    (id: ContainerId, terminalId: TerminalId, commandId?: string) => Promise<OpenTerminalResult>
+  >;
+  readonly getCommands: Mock<() => Promise<TerminalCommands>>;
+  setGlobalCommands: Mock<(commands: readonly TerminalCommandDraft[]) => Promise<CommandsResult>>;
+  setContainerCommands: Mock<
+    (id: ContainerId, commands: readonly TerminalCommandDraft[]) => Promise<CommandsResult>
+  >;
   readonly containerActivity: Mock<(ids: readonly ContainerId[]) => Promise<ContainerActivityMap>>;
-  readonly gitStatus: Mock<(ids: readonly ContainerId[]) => Promise<GitStatusMap>>;
+  readonly gitStatus: Mock<(ids: readonly (ContainerId | RepositoryId)[]) => Promise<GitStatusMap>>;
   readonly listBranches: Mock<(id: ContainerId) => Promise<BranchListing>>;
   switchBranch: Mock<(id: ContainerId, branch: string) => Promise<ActionResult>>;
   readonly updateStatus: Mock<(force: boolean) => Promise<UpdateStatus>>;
   readonly dismissUpdate: Mock<() => Promise<UpdateStatus>>;
   readonly setUpdateChecks: Mock<(enabled: boolean) => Promise<UpdateStatus>>;
+  readonly setUpdatePrereleases: Mock<(enabled: boolean) => Promise<UpdateStatus>>;
   readonly downloadUpdate: Mock<() => Promise<UpdateStatus>>;
   readonly installUpdate: Mock<() => Promise<UpdateStatus>>;
 }
@@ -169,7 +187,7 @@ export interface FakeApiOptions {
   readonly editors?: readonly EditorOption[];
   readonly scan?: ProjectScan;
   readonly terminals?: readonly TerminalOption[];
-  readonly startupCommands?: Readonly<Record<string, string>>;
+  readonly commands?: TerminalCommands;
   /**
    * What `claudeStatus` answers for every id it is asked about. A single value
    * rather than a map because the tests care about the arm, not about which
@@ -198,7 +216,7 @@ export function fakeApi(options: FakeApiOptions = {}): FakeApi {
   const terminals = options.terminals ?? [
     { id: 'gnome-terminal', displayName: 'GNOME Terminal', available: true },
   ];
-  const startupCommands = options.startupCommands ?? {};
+  const commands = options.commands ?? { global: [], byContainer: {} };
   const claude = options.claude ?? { kind: 'none' };
   const editor = options.editor ?? { kind: 'none' };
   const git = options.git ?? { kind: 'branch', branch: 'main' };
@@ -237,9 +255,15 @@ export function fakeApi(options: FakeApiOptions = {}): FakeApi {
       Promise.resolve({ ok: true }),
     ),
     scanProjects: vi.fn<() => Promise<ProjectScan>>(() => Promise.resolve(scan)),
-    openProject: vi.fn<(id: ProjectId, editorId: EditorId) => Promise<OpenInEditorResult>>(() =>
-      Promise.resolve({ ok: true, editorId: 'vscode', uri: 'file:///x' }),
+    openProject: vi.fn<
+      (id: ProjectId | RepositoryId, editorId: EditorId) => Promise<OpenInEditorResult>
+    >(() => Promise.resolve({ ok: true, editorId: 'vscode', uri: 'file:///x' })),
+    setRepositoryScanning: vi.fn<(enabled: boolean) => Promise<ActionResult>>(() =>
+      Promise.resolve({ ok: true }),
     ),
+    openRepositoryTerminal: vi.fn<
+      (id: RepositoryId, terminalId: TerminalId, commandId?: string) => Promise<OpenTerminalResult>
+    >(() => Promise.resolve({ ok: true, terminalId: 'gnome-terminal', command: "'/bin/sh' '-c'" })),
     addProjectRoot: vi.fn<() => Promise<ProjectRootsResult>>(() =>
       Promise.resolve({ ok: true, cancelled: false }),
     ),
@@ -249,20 +273,23 @@ export function fakeApi(options: FakeApiOptions = {}): FakeApi {
     listTerminals: vi.fn<() => Promise<readonly TerminalOption[]>>(() =>
       Promise.resolve(terminals),
     ),
-    openTerminal: vi.fn<(id: ContainerId, terminalId: TerminalId) => Promise<OpenTerminalResult>>(
-      () => Promise.resolve({ ok: true, terminalId: 'gnome-terminal', command: "'docker' 'exec'" }),
+    openTerminal: vi.fn<
+      (id: ContainerId, terminalId: TerminalId, commandId?: string) => Promise<OpenTerminalResult>
+    >(() =>
+      Promise.resolve({ ok: true, terminalId: 'gnome-terminal', command: "'docker' 'exec'" }),
     ),
-    getStartupCommands: vi.fn<() => Promise<Readonly<Record<string, string>>>>(() =>
-      Promise.resolve(startupCommands),
+    getCommands: vi.fn<() => Promise<TerminalCommands>>(() => Promise.resolve(commands)),
+    setGlobalCommands: vi.fn<(next: readonly TerminalCommandDraft[]) => Promise<CommandsResult>>(
+      () => Promise.resolve({ ok: true, commands }),
     ),
-    setStartupCommand: vi.fn<(id: ContainerId, command: string) => Promise<ActionResult>>(() =>
-      Promise.resolve({ ok: true }),
-    ),
+    setContainerCommands: vi.fn<
+      (id: ContainerId, next: readonly TerminalCommandDraft[]) => Promise<CommandsResult>
+    >(() => Promise.resolve({ ok: true, commands })),
     containerActivity: vi.fn<(ids: readonly ContainerId[]) => Promise<ContainerActivityMap>>(
       (ids) => Promise.resolve(Object.fromEntries(ids.map((id) => [id, { claude, editor }]))),
     ),
-    gitStatus: vi.fn<(ids: readonly ContainerId[]) => Promise<GitStatusMap>>((ids) =>
-      Promise.resolve(Object.fromEntries(ids.map((id) => [id, git]))),
+    gitStatus: vi.fn<(ids: readonly (ContainerId | RepositoryId)[]) => Promise<GitStatusMap>>(
+      (ids) => Promise.resolve(Object.fromEntries(ids.map((id) => [id, git]))),
     ),
     listBranches: vi.fn<(id: ContainerId) => Promise<BranchListing>>(() =>
       Promise.resolve(branches),
@@ -277,6 +304,9 @@ export function fakeApi(options: FakeApiOptions = {}): FakeApi {
     updateStatus: vi.fn<(force: boolean) => Promise<UpdateStatus>>(() => Promise.resolve(update)),
     dismissUpdate: vi.fn<() => Promise<UpdateStatus>>(() => Promise.resolve(update)),
     setUpdateChecks: vi.fn<(enabled: boolean) => Promise<UpdateStatus>>(() =>
+      Promise.resolve(update),
+    ),
+    setUpdatePrereleases: vi.fn<(enabled: boolean) => Promise<UpdateStatus>>(() =>
       Promise.resolve(update),
     ),
     // All five answer with the SAME status the poll does, so a test that

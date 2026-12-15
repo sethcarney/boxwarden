@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import type {
   BranchListing,
@@ -8,12 +9,16 @@ import type {
   BranchTracking,
   DockerEnvironment,
   EngineSelection,
+  GitRepository,
   GitStatus,
   HostPath,
+  MaybeHostPath,
+  RepositoryId,
   WorkingTree,
   ProjectId,
   ProjectRoot,
   ProjectScan,
+  TerminalCommands,
   UpdateStatus,
 } from '../models/index.js';
 import {
@@ -22,7 +27,11 @@ import {
   containerSettingsKey,
   containersMissingAgentSocket,
   enginesFrom,
+  NO_COMMANDS,
+  findCommand,
   hostPlatform,
+  parseCommandList,
+  withContainerCommands,
   parseEngineSelection,
   planWindowClose,
   readableHostFolder,
@@ -37,6 +46,7 @@ import type {
   GitStatusMap,
   OpenInEditorResult,
   OpenTerminalResult,
+  CommandsResult,
   ProjectRootsResult,
   TerminalOption,
 } from '../shared/ipc.js';
@@ -57,6 +67,7 @@ import {
   posixQuote,
   terminalLaunch,
 } from './terminal/command.js';
+import { hostShellArgv } from './terminal/host-command.js';
 import { launchTerminal } from './terminal/launch.js';
 import { resolveContainerCli, resolveTerminal } from './terminal/resolve.js';
 import { terminalsFor, terminalTarget } from './terminal/targets.js';
@@ -90,7 +101,7 @@ export interface IpcContext {
   /** Everything the project scan needs from outside this module. */
   readonly projects: ProjectsContext;
 
-  /** Where the per-container startup commands are read from and written to. */
+  /** Where the commands are read from and written to. */
   readonly terminals: TerminalsContext;
 
   /** How a workspace folder's checkout is read. A seam so the fixtures can fake it. */
@@ -119,14 +130,14 @@ export interface IpcContext {
 }
 
 /**
- * The startup commands, reached through a seam for the same reason the project
+ * The commands, reached through a seam for the same reason the project
  * roots are: this module knows nothing about where preferences live on disk,
  * and index.ts owns that along with the window and the trusted sender.
  */
 export interface TerminalsContext {
-  startupCommands(): Readonly<Record<string, string>>;
-  /** `key` is a `containerSettingsKey` derived here, never a renderer-supplied string. */
-  setStartupCommand(key: string, command: string): void;
+  /** The stored commands: the global list, and each container's own. */
+  commands(): TerminalCommands;
+  setCommands(commands: TerminalCommands): void;
 }
 
 /** What `workingTree` answers with — the two counts the chip can show. */
@@ -199,6 +210,9 @@ export interface ProjectsContext {
   roots(): readonly ProjectRoot[];
   /** Persist a new root list. */
   setRoots(roots: readonly string[]): void;
+  /** Whether the walk also collects git checkouts with no dev container. Off by default. */
+  repositoriesEnabled(): boolean;
+  setRepositoriesEnabled(enabled: boolean): void;
   /** Ask the user for a folder. Resolves undefined when they cancel. */
   chooseFolder(): Promise<string | undefined>;
 }
@@ -223,6 +237,13 @@ export function registerIpcHandlers(context: IpcContext): void {
    * itself, not a path that arrived over IPC.
    */
   const knownProjects = new Map<ProjectId, DevContainerProject>();
+
+  /**
+   * The plain repositories from that same scan. A folder in here is one this
+   * process walked to itself, which is the only kind `openRepositoryTerminal`
+   * will open a shell in.
+   */
+  const knownRepositories = new Map<RepositoryId, GitRepository>();
 
   /** Wraps a handler with the sender check and turns throws into typed failures. */
   function handle<T>(
@@ -513,9 +534,12 @@ export function registerIpcHandlers(context: IpcContext): void {
       const scan = await scanForProjects({
         roots: context.projects.roots(),
         platform: context.projects.platform,
+        includeRepositories: context.projects.repositoriesEnabled(),
       });
       knownProjects.clear();
       for (const project of scan.projects) knownProjects.set(project.id, project);
+      knownRepositories.clear();
+      for (const repository of scan.repositories) knownRepositories.set(repository.id, repository);
       return scan;
     },
     // A failed scan reports its roots as unreadable rather than throwing, so
@@ -523,18 +547,30 @@ export function registerIpcHandlers(context: IpcContext): void {
     // well-formed one: the renderer renders `roots` and `truncated`
     // unconditionally, and a half-built object would break the panel that is
     // supposed to explain the failure.
-    () => ({ scannedAt: new Date(), roots: [], projects: [], truncated: false, elapsedMs: 0 }),
+    () => ({
+      scannedAt: new Date(),
+      roots: [],
+      projects: [],
+      repositories: [],
+      repositoriesEnabled: context.projects.repositoriesEnabled(),
+      truncated: false,
+      elapsedMs: 0,
+    }),
   );
 
   handle<OpenInEditorResult>(
     IPC.openProject,
     async (rawId, rawEditorId) => {
-      const project = knownProjects.get(rawId as ProjectId);
+      // A project or a plain repository: either way a folder from this
+      // process's own last scan. The id spaces cannot collide, one is a path
+      // to a file and the other to a folder.
+      const project =
+        knownProjects.get(rawId as ProjectId) ?? knownRepositories.get(rawId as RepositoryId);
       if (project === undefined) {
         return {
           ok: false,
           code: 'launch-failed',
-          message: 'That project is no longer in the last scan. Rescan and try again.',
+          message: 'That folder is no longer in the last scan. Rescan and try again.',
         };
       }
 
@@ -733,7 +769,7 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   handle<OpenTerminalResult>(
     IPC.openTerminal,
-    async (rawId, rawTerminalId) => {
+    async (rawId, rawTerminalId, rawCommandId) => {
       const container = known.get(rawId as ContainerId);
       if (container === undefined) {
         return {
@@ -781,22 +817,36 @@ export function registerIpcHandlers(context: IpcContext): void {
         };
       }
 
-      // The main process reads its OWN copy of the startup command, keyed off
-      // its own copy of the container, and its own copy of the workspace
-      // folder. The renderer never gets to say what runs, or where.
-      const startupCommand = context.terminals.startupCommands()[containerSettingsKey(container)];
+      // An ID, resolved against the main process's own lists: this container's
+      // and then the global one. One that is in neither is refused rather than
+      // quietly opening a plain shell, which would look like the command ran
+      // and did nothing. It happens honestly, when a command is deleted while
+      // its button is still on screen.
+      const settingsKey = containerSettingsKey(container);
+      const requested =
+        rawCommandId === undefined || rawCommandId === null
+          ? undefined
+          : findCommand(context.terminals.commands(), settingsKey, rawCommandId);
+      if (rawCommandId !== undefined && rawCommandId !== null && requested === undefined) {
+        return {
+          ok: false,
+          code: 'launch-failed',
+          message: 'That command no longer exists. Refresh and try again.',
+        };
+      }
+
       const script = containerShellScript({
         // exactOptionalPropertyTypes: an absent value is an absent key.
         ...(container.workspaceFolder === undefined
           ? {}
           : { workspaceFolder: container.workspaceFolder }),
-        ...(startupCommand === undefined ? {} : { startupCommand }),
+        ...(requested === undefined ? {} : { command: requested.command }),
       });
       const exec = containerExecArgv({
         cli,
         containerId: container.id,
         ...(transport === undefined ? {} : { transport }),
-        // The main process's own copy again, like the startup command and the
+        // The main process's own copy again, like the command and the
         // workspace folder: the renderer never says who to become.
         ...(container.remoteUser === undefined ? {} : { user: container.remoteUser }),
         script,
@@ -840,15 +890,124 @@ export function registerIpcHandlers(context: IpcContext): void {
     (message) => ({ ok: false, code: 'launch-failed', message }),
   );
 
-  handle<Readonly<Record<string, string>>>(
-    IPC.getStartupCommands,
-    () => Promise.resolve(context.terminals.startupCommands()),
-    () => ({}),
+  handle<ActionResult>(
+    IPC.setRepositoryScanning,
+    (enabled) => {
+      // `=== true`: anything else turns it off, never on.
+      context.projects.setRepositoriesEnabled(enabled === true);
+      // The ids the renderer holds describe the old setting until it rescans,
+      // which it does immediately.
+      if (enabled !== true) knownRepositories.clear();
+      return Promise.resolve({ ok: true });
+    },
+    (message) => ({ ok: false, message }),
   );
 
-  handle<ActionResult>(
-    IPC.setStartupCommand,
-    (rawId, rawCommand) => {
+  handle<OpenTerminalResult>(
+    IPC.openRepositoryTerminal,
+    async (rawId, rawTerminalId, rawCommandId) => {
+      const repository = knownRepositories.get(rawId as RepositoryId);
+      if (repository === undefined) {
+        return {
+          ok: false,
+          code: 'launch-failed',
+          message: 'That repository is no longer in the last scan. Rescan and try again.',
+        };
+      }
+
+      // GLOBAL commands only, by id. The empty key matches no container's
+      // list, so an id from one finds nothing here. This command runs on the
+      // host, which is why an unknown id is refused rather than opening a
+      // plain shell that looks as though the command ran.
+      const requested =
+        rawCommandId === undefined || rawCommandId === null
+          ? undefined
+          : findCommand(
+              { global: context.terminals.commands().global, byContainer: {} },
+              '',
+              rawCommandId,
+            );
+      if (rawCommandId !== undefined && rawCommandId !== null && requested === undefined) {
+        return {
+          ok: false,
+          code: 'launch-failed',
+          message: 'That command no longer exists. Refresh and try again.',
+        };
+      }
+
+      const shell = hostShellArgv({
+        folder: repository.folder,
+        platform: hostPlatform(context.projects.platform),
+        ...(requested === undefined ? {} : { command: requested.command }),
+      });
+      if (!shell.ok) {
+        return { ok: false, code: 'folder-not-on-this-host', message: shell.reason };
+      }
+      const command = posixQuote(shell.argv);
+
+      const target = terminalTarget(String(rawTerminalId));
+      if (target === undefined) {
+        return {
+          ok: false,
+          code: 'terminal-not-found',
+          message: `Unknown terminal: ${String(rawTerminalId)}`,
+          command,
+        };
+      }
+
+      const resolved = await resolveTerminal(target);
+      if (!resolved.ok) {
+        return {
+          ok: false,
+          code: 'terminal-not-found',
+          message: `Could not find ${target.displayName} on this machine.`,
+          command,
+        };
+      }
+
+      try {
+        await launchTerminal(terminalLaunch(target, resolved.binaryPath, shell.argv));
+        return { ok: true, terminalId: target.id, command };
+      } catch (error) {
+        return {
+          ok: false,
+          code: 'launch-failed',
+          message: error instanceof Error ? error.message : String(error),
+          command,
+        };
+      }
+    },
+    (message) => ({ ok: false, code: 'launch-failed', message }),
+  );
+
+  handle<TerminalCommands>(
+    IPC.getCommands,
+    () => Promise.resolve(context.terminals.commands()),
+    () => NO_COMMANDS,
+  );
+
+  // Both setters take the whole list and PARSE it: the renderer's drafts are
+  // as untrusted as a hand-edited preferences file and go through the same
+  // function. The command text is user-authored shell code, stored as typed
+  // apart from the trim and the cap. It is not escaped: it is MEANT to be
+  // shell, and it only ever runs inside a container, from a script that
+  // reaches it base64-encoded.
+  handle<CommandsResult>(
+    IPC.setGlobalCommands,
+    (rawCommands) => {
+      const current = context.terminals.commands();
+      context.terminals.setCommands({
+        global: parseCommandList(rawCommands, randomUUID),
+        byContainer: current.byContainer,
+      });
+      return Promise.resolve({ ok: true, commands: context.terminals.commands() });
+    },
+    (message) => ({ ok: false, message }),
+  );
+
+  handle<CommandsResult>(
+    IPC.setContainerCommands,
+    (rawId, rawCommands) => {
       const container = known.get(rawId as ContainerId);
       if (container === undefined) {
         return Promise.resolve({
@@ -857,13 +1016,16 @@ export function registerIpcHandlers(context: IpcContext): void {
         });
       }
       // The KEY comes from the main process's own copy of the container; only
-      // the command text crosses the bridge. A renderer cannot write a startup
-      // command against a folder it invented.
-      context.terminals.setStartupCommand(
-        containerSettingsKey(container),
-        typeof rawCommand === 'string' ? rawCommand : '',
+      // the list crosses the bridge. A renderer cannot file commands against
+      // a folder it invented.
+      context.terminals.setCommands(
+        withContainerCommands(
+          context.terminals.commands(),
+          containerSettingsKey(container),
+          parseCommandList(rawCommands, randomUUID),
+        ),
       );
-      return Promise.resolve({ ok: true });
+      return Promise.resolve({ ok: true, commands: context.terminals.commands() });
     },
     (message) => ({ ok: false, message }),
   );
@@ -954,13 +1116,22 @@ export function registerIpcHandlers(context: IpcContext): void {
       // USER'S DISK that this process then opens. Ids not in `known` are
       // dropped, and no folder ever arrives over the bridge.
       const requested = Array.isArray(rawIds) ? rawIds : [];
-      const containers = requested
-        .filter((id): id is ContainerId => typeof id === 'string')
-        .map((id) => known.get(id))
-        .filter((container): container is DevContainer => container !== undefined);
+      // A container's folder is its label; a plain repository's is the folder
+      // the project scan walked to. Both are this process's own copies.
+      const containers: { readonly id: string; readonly localFolder: MaybeHostPath }[] = [];
+      for (const id of requested) {
+        if (typeof id !== 'string') continue;
+        const container = known.get(id as ContainerId);
+        if (container !== undefined) {
+          containers.push({ id, localFolder: container.localFolder });
+          continue;
+        }
+        const repository = knownRepositories.get(id as RepositoryId);
+        if (repository !== undefined) containers.push({ id, localFolder: repository.folder });
+      }
 
       const platform = hostPlatform(context.git.platform);
-      const statuses: Record<ContainerId, GitStatus> = {};
+      const statuses: Record<string, GitStatus> = {};
 
       // One read per FOLDER, not per container. Every service in a compose
       // project carries the same `devcontainer.local_folder`, so a five-service
@@ -968,7 +1139,7 @@ export function registerIpcHandlers(context: IpcContext): void {
       // arrive at one answer.
       const pending = new Map<string, Promise<GitStatus>>();
       const trees = new Map<string, Promise<GitWorkingTree | undefined>>();
-      const folders = new Map<ContainerId, string>();
+      const folders = new Map<string, string>();
 
       for (const container of containers) {
         const localFolder = container.localFolder;
@@ -1183,6 +1354,13 @@ export function registerIpcHandlers(context: IpcContext): void {
   handle<UpdateStatus>(
     IPC.setUpdateChecks,
     async (enabled) => withInstall(await context.updates.setEnabled(enabled === true)),
+    updateFailure,
+  );
+
+  handle<UpdateStatus>(
+    IPC.setUpdatePrereleases,
+    // `=== true`: anything else opts OUT, never in.
+    async (enabled) => withInstall(await context.updates.setPrereleases(enabled === true)),
     updateFailure,
   );
 

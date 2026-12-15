@@ -49,6 +49,13 @@ export interface UpdateViewModel {
    * so the View binds a single handler.
    */
   readonly install: () => void;
+  /** Whether the daily check is on. False only when the user turned it off. */
+  readonly checksEnabled: boolean;
+  /** Whether prerelease versions count as updates. Off by default. */
+  readonly prereleases: boolean;
+  /** The Settings switches. Both are persisted by the main process. */
+  readonly setChecks: (enabled: boolean) => void;
+  readonly setPrereleases: (enabled: boolean) => void;
 }
 
 /**
@@ -181,7 +188,25 @@ export function useUpdate(
     void run((bridge) => bridge.setUpdateChecks(false));
   }, [run]);
 
+  const setChecks = useCallback(
+    (enabled: boolean) => {
+      void run((bridge) => bridge.setUpdateChecks(enabled));
+    },
+    [run],
+  );
+
+  const setPrereleases = useCallback(
+    (enabled: boolean) => {
+      void run((bridge) => bridge.setUpdatePrereleases(enabled));
+    },
+    [run],
+  );
+
   return {
+    checksEnabled: status.outcome.kind !== 'disabled',
+    prereleases: status.prereleases === true,
+    setChecks,
+    setPrereleases,
     status,
     panel: updatePanel(status, now, revealed),
     summary: updateSummary(status, now),

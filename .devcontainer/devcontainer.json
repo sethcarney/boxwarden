@@ -118,7 +118,7 @@
     // — `mdm skills install` — must run as a lifecycle command instead; see
     // post-create.sh.
     // ---------------------------------------------------------------------
-    "ghcr.io/sethcarney/mdm/mdm:1.1.0": {
+    "ghcr.io/sethcarney/mdm/mdm:1.2.0": {
       "version": "1.9.1"
     },
 
@@ -151,7 +151,7 @@
     // 1.2.10 (current latest) rather than the 1.2.8 floor to pick up the ALSA
     // and desktop-init fixes that landed after it.
     // ---------------------------------------------------------------------
-    "ghcr.io/devcontainers/features/desktop-lite:1.2.10": {
+    "ghcr.io/devcontainers/features/desktop-lite:1.2.11": {
       "password": "vscode",
       "webPort": "6080",
       "vncPort": "5901"

@@ -8,7 +8,6 @@ import {
   canSelfUpdate,
   detectInstallKind,
   resolveProjectRoots,
-  withStartupCommand,
 } from '../models/index.js';
 import { registerIpcHandlers } from './ipc.js';
 import type { DockerBackend } from './docker/backend.js';
@@ -362,7 +361,7 @@ void app.whenReady().then(async () => {
     new UpdateChecker({
       ...updateIdentity,
       supported: app.isPackaged,
-      fetchRelease: () => fetchLatestRelease(app.getVersion()),
+      fetchRelease: (allowPrerelease) => fetchLatestRelease(app.getVersion(), allowPrerelease),
       now: () => new Date(),
       preferences: () => preferences.updates,
       persist: (next) => {
@@ -379,7 +378,7 @@ void app.whenReady().then(async () => {
   const installer =
     fakeInstallerFromEnv(process.env) ??
     (app.isPackaged && canSelfUpdate(updateIdentity.installKind)
-      ? new SelfUpdater(electronUpdater.autoUpdater)
+      ? new SelfUpdater(electronUpdater.autoUpdater, () => preferences.updates.prereleases)
       : undefined);
 
   registerIpcHandlers({
@@ -394,12 +393,9 @@ void app.whenReady().then(async () => {
       persist({ ...preferences, engineSelection });
     },
     terminals: {
-      startupCommands: () => preferences.startupCommands,
-      setStartupCommand: (key, command) => {
-        persist({
-          ...preferences,
-          startupCommands: withStartupCommand(preferences.startupCommands, key, command),
-        });
+      commands: () => preferences.commands,
+      setCommands: (commands) => {
+        persist({ ...preferences, commands });
       },
     },
     git: {
@@ -439,6 +435,10 @@ void app.whenReady().then(async () => {
       roots: () => resolveProjectRoots(preferences.projectRoots, PLATFORM_DEFAULT_ROOTS),
       setRoots: (projectRoots) => {
         persist({ ...preferences, projectRoots });
+      },
+      repositoriesEnabled: () => preferences.plainRepositories,
+      setRepositoriesEnabled: (plainRepositories) => {
+        persist({ ...preferences, plainRepositories });
       },
       chooseFolder: async () => {
         // Parented to our window, so it is a sheet on macOS and modal

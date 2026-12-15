@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type {
   DevContainerProject,
+  GitRepository,
   HostPath,
   ProjectRoot,
   ProjectScan,
@@ -11,11 +12,14 @@ import type {
 import {
   CONFIG_DIRECTORY,
   CONFIG_FILENAME,
+  GIT_ENTRY,
   ROOT_CONFIG_FILENAME,
   asProjectId,
+  asRepositoryId,
   devcontainerName,
   shouldDescend,
   sortProjects,
+  sortRepositories,
 } from '../../models/index.js';
 import { parseLocalFolder } from '../docker/host-path.js';
 
@@ -51,11 +55,19 @@ export interface ScanOptions {
   readonly maxDepth?: number;
   readonly maxProjects?: number;
   readonly budgetMs?: number;
+  /**
+   * Also collect git checkouts that have no dev container. Off unless asked:
+   * see src/models/repository.ts for why this is an opt-in.
+   */
+  readonly includeRepositories?: boolean;
+  /** Its own cap, so a home directory of checkouts cannot crowd out the projects. */
+  readonly maxRepositories?: number;
 }
 
 const DEFAULT_MAX_DEPTH = 3;
 const DEFAULT_MAX_PROJECTS = 250;
 const DEFAULT_BUDGET_MS = 10_000;
+const DEFAULT_MAX_REPOSITORIES = 250;
 
 /** Configs are small. Anything past this is not one, and is not worth reading. */
 const MAX_CONFIG_BYTES = 512_000;
@@ -210,8 +222,12 @@ export async function scanForProjects(options: ScanOptions): Promise<ProjectScan
   const deadline = startedAt + (options.budgetMs ?? DEFAULT_BUDGET_MS);
 
   const states = await Promise.all(options.roots.map((root) => openRoot(root)));
+  const includeRepositories = options.includeRepositories === true;
+  const maxRepositories = options.maxRepositories ?? DEFAULT_MAX_REPOSITORIES;
   const projects: DevContainerProject[] = [];
+  const repositories: GitRepository[] = [];
   const seen = new Set<string>();
+  const seenRepositories = new Set<string>();
   let truncated = false;
 
   /**
@@ -247,7 +263,17 @@ export async function scanForProjects(options: ScanOptions): Promise<ProjectScan
         variant?: string;
       }[] = [];
 
+      let checkout = false;
+
       for (const entry of entries) {
+        // A directory for an ordinary clone, a FILE for a worktree or a
+        // submodule. Never descended into either way: `shouldDescend` refuses
+        // every dot-directory.
+        if (entry.name === GIT_ENTRY) {
+          checkout = true;
+          continue;
+        }
+
         if (entry.name === CONFIG_DIRECTORY && entry.isDirectory()) {
           for (const config of await configsInConfigDirectory(join(next.path, CONFIG_DIRECTORY))) {
             configs.push({ ...config, folderPath: next.path });
@@ -293,6 +319,25 @@ export async function scanForProjects(options: ScanOptions): Promise<ProjectScan
         );
         state.found += 1;
       }
+
+      // A checkout with a dev container config is a PROJECT and was listed
+      // above; only one with none is a plain repository. Decided per folder,
+      // after both kinds of entry have been seen, so the order `readdir`
+      // returned them in cannot matter.
+      if (includeRepositories && checkout && configs.length === 0) {
+        if (repositories.length >= maxRepositories) {
+          truncated = true;
+        } else if (!seenRepositories.has(next.path)) {
+          seenRepositories.add(next.path);
+          repositories.push({
+            id: asRepositoryId(next.path),
+            name: basename(next.path.replace(/[/\\]+$/, '')),
+            folder: hostPathFor(options.platform, next.path),
+            root: state.root.path,
+          });
+          state.found += 1;
+        }
+      }
     }
   }
 
@@ -308,6 +353,8 @@ export async function scanForProjects(options: ScanOptions): Promise<ProjectScan
     scannedAt,
     roots,
     projects: sortProjects(projects),
+    repositories: sortRepositories(repositories),
+    repositoriesEnabled: includeRepositories,
     truncated,
     elapsedMs: Date.now() - startedAt,
   };

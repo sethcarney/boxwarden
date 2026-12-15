@@ -138,6 +138,13 @@ export {
   sortProjects,
   stripJsonc,
 } from './project.js';
+export type { GitRepository, RepositoryId } from './repository.js';
+export {
+  GIT_ENTRY,
+  asRepositoryId,
+  parsePlainRepositories,
+  sortRepositories,
+} from './repository.js';
 
 export type {
   DevContainerAuthority,
@@ -182,6 +189,9 @@ export {
   parseVersion,
   pickAsset,
   updateInstructions,
+  RELEASES_API_URL,
+  isPrereleaseVersion,
+  parseReleaseList,
 } from './update.js';
 
 export type {
@@ -191,12 +201,27 @@ export type {
   ResolvedTerminal,
   TerminalArgumentEscaping,
   TerminalId,
+  CommandIconId,
+  TerminalCommand,
+  TerminalCommandDraft,
+  TerminalCommands,
   TerminalInvocation,
   TerminalTarget,
 } from './terminal.js';
 export {
-  MAX_STARTUP_COMMAND_LENGTH,
-  normaliseStartupCommand,
-  parseStartupCommands,
-  withStartupCommand,
+  COMMAND_ICONS,
+  COMMAND_PRESETS,
+  MAX_COMMANDS_PER_SCOPE,
+  MAX_COMMAND_LABEL_LENGTH,
+  MAX_COMMAND_LENGTH,
+  NO_COMMANDS,
+  commandName,
+  findCommand,
+  normaliseCommandText,
+  parseCommandIcon,
+  parseCommandList,
+  parseTerminalCommands,
+  removeCommand,
+  upsertCommand,
+  withContainerCommands,
 } from './terminal.js';

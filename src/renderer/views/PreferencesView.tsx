@@ -25,7 +25,11 @@ const BUTTON_LABELS: Record<ButtonStyle, { readonly label: string; readonly hint
 };
 
 /**
- * The things chosen once and then left alone.
+ * How boxwarden looks and which tools it opens: taste, not behaviour.
+ *
+ * What the app DOES, which features are on, what it runs and whether it
+ * updates, is the Settings screen. The two were one page, and a theme picker
+ * sat above a switch that decides whether a shell command runs on the host.
  *
  * They were spread across a footer bar, where "which editor" sat beside "how
  * long ago was the scan" as though the two were the same kind of fact. A

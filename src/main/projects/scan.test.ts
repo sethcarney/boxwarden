@@ -41,6 +41,14 @@ beforeAll(async () => {
   // Must never be reported: a dependency's own fixture.
   await config('code/api/node_modules/pkg/.devcontainer', '{"name": "do not list me"}');
 
+  // A plain checkout: `.git` and no dev container.
+  await mkdir(join(root, 'code/notes/.git'), { recursive: true });
+  // A worktree, whose `.git` is a FILE pointing elsewhere.
+  await mkdir(join(root, 'code/notes-wt'), { recursive: true });
+  await writeFile(join(root, 'code/notes-wt/.git'), 'gitdir: ../notes/.git/worktrees/wt', 'utf8');
+  // A checkout that IS a dev container project, and must be listed as one only.
+  await mkdir(join(root, 'code/api/.git'), { recursive: true });
+
   // Deeper than the default depth allows.
   await config('a/b/c/d/deep/.devcontainer', '{"name": "too deep"}');
 });
@@ -137,5 +145,60 @@ describe('scanForProjects', () => {
   it('says so when it gave up early rather than reporting a short list as complete', async () => {
     const result = await scan({ maxProjects: 1 });
     expect(result.truncated).toBe(true);
+  });
+
+  describe('plain git repositories', () => {
+    /** The opt-in is the feature: a home directory of checkouts must not appear unasked. */
+    it('lists none unless asked', async () => {
+      const result = await scan();
+      expect(result.repositories).toEqual([]);
+      expect(result.repositoriesEnabled).toBe(false);
+    });
+
+    it('lists a checkout that has no dev container, a worktree included', async () => {
+      const result = await scan({ includeRepositories: true });
+      expect(result.repositoriesEnabled).toBe(true);
+      expect(result.repositories.map((repository) => repository.name)).toEqual([
+        'notes',
+        'notes-wt',
+      ]);
+      expect(result.repositories[0]?.folder).toEqual({
+        kind: 'posix',
+        path: join(root, 'code/notes'),
+      });
+    });
+
+    /** One folder, one row: a checkout with a devcontainer.json is a project. */
+    it('does not list a dev container project as a repository too', async () => {
+      const result = await scan({ includeRepositories: true });
+      const folders = result.repositories.map((repository) => repository.id as string);
+      expect(folders).not.toContain(join(root, 'code/api'));
+      expect(result.projects.some((project) => project.name === 'Payments API')).toBe(true);
+    });
+
+    it('does not change which projects are found', async () => {
+      const without = await scan();
+      const withRepositories = await scan({ includeRepositories: true });
+      expect(withRepositories.projects.map((project) => project.id)).toEqual(
+        without.projects.map((project) => project.id),
+      );
+    });
+
+    it('says so when the repository cap cut the list short', async () => {
+      const result = await scan({ includeRepositories: true, maxRepositories: 1 });
+      expect(result.repositories).toHaveLength(1);
+      expect(result.truncated).toBe(true);
+    });
+
+    it('does not list a repository twice when roots overlap', async () => {
+      const result = await scan({
+        includeRepositories: true,
+        roots: [
+          { path: root, source: 'default' },
+          { path: join(root, 'code'), source: 'user' },
+        ],
+      });
+      expect(result.repositories).toHaveLength(2);
+    });
   });
 });

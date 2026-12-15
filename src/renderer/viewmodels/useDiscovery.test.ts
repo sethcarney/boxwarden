@@ -233,6 +233,60 @@ describe('useDiscovery', () => {
   });
 
   /**
+   * The renderer names a command by id and never by its text: the id is the
+   * whole of what it says, and the main process runs its own stored copy.
+   */
+  it('opens a plain shell with no command id, and a command by its id', async () => {
+    const api = fakeApi({ snapshot: snapshot({ containers: [running] }) });
+    const notices = stubNotices();
+    const { result } = renderHook(() => useDiscovery(api, notices, 'vscode', 'gnome-terminal'));
+    await waitFor(() => {
+      expect(result.current.containers).toHaveLength(1);
+    });
+
+    await act(async () => {
+      result.current.openTerminal(running);
+      await vi.waitFor(() => {
+        expect(api.openTerminal).toHaveBeenCalledWith(running.id, 'gnome-terminal', undefined);
+      });
+    });
+    await act(async () => {
+      result.current.runCommand(running, 'g1');
+      await vi.waitFor(() => {
+        expect(api.openTerminal).toHaveBeenCalledWith(running.id, 'gnome-terminal', 'g1');
+      });
+    });
+  });
+
+  it('offers the exec command to copy when a command cannot be launched', async () => {
+    const api = fakeApi({ snapshot: snapshot({ containers: [running] }) });
+    api.openTerminal.mockResolvedValue({
+      ok: false,
+      code: 'terminal-not-found',
+      message: 'Could not find GNOME Terminal on this machine.',
+      command: "'docker' 'exec'",
+    });
+    const notices = stubNotices();
+    const { result } = renderHook(() => useDiscovery(api, notices, 'vscode', 'gnome-terminal'));
+    await waitFor(() => {
+      expect(result.current.containers).toHaveLength(1);
+    });
+
+    await act(async () => {
+      result.current.runCommand(running, 'g1');
+      await vi.waitFor(() => {
+        expect(notices.showError).toHaveBeenCalledWith(
+          'Could not find GNOME Terminal on this machine.',
+        );
+      });
+    });
+    expect(notices.rememberFallback).toHaveBeenCalledWith({
+      label: 'Copy command',
+      value: "'docker' 'exec'",
+    });
+  });
+
+  /**
    * `allSettled`, not `all`: one service failing to start must not abandon its
    * siblings half-started, and the failures are reported together.
    */

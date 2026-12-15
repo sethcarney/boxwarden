@@ -1,6 +1,11 @@
 import { net } from 'electron';
 import type { Release } from '../../models/index.js';
-import { LATEST_RELEASE_API_URL, parseRelease } from '../../models/index.js';
+import {
+  LATEST_RELEASE_API_URL,
+  RELEASES_API_URL,
+  parseRelease,
+  parseReleaseList,
+} from '../../models/index.js';
 
 /**
  * The only outbound network request boxwarden makes.
@@ -28,8 +33,16 @@ const REQUEST_TIMEOUT_MS = 10_000;
  * Everything else throws, and the caller renders it as a check that could not
  * be completed.
  */
-export async function fetchLatestRelease(currentVersion: string): Promise<Release | undefined> {
-  const response = await net.fetch(LATEST_RELEASE_API_URL, {
+export async function fetchLatestRelease(
+  currentVersion: string,
+  /**
+   * The user opted in to prereleases. It changes WHICH of two constant URLs is
+   * asked and nothing else: `/releases/latest` cannot name a prerelease, so
+   * the list is read instead and the newest version in it chosen.
+   */
+  allowPrerelease = false,
+): Promise<Release | undefined> {
+  const response = await net.fetch(allowPrerelease ? RELEASES_API_URL : LATEST_RELEASE_API_URL, {
     headers: {
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
@@ -48,6 +61,14 @@ export async function fetchLatestRelease(currentVersion: string): Promise<Releas
   if (!response.ok) throw new Error(describeHttpFailure(response.status));
 
   const payload: unknown = await response.json();
+  if (allowPrerelease) {
+    const newest = parseReleaseList(payload);
+    if (newest === undefined) {
+      throw new Error('GitHub answered with something that is not a list of releases.');
+    }
+    return newest ?? undefined;
+  }
+
   const release = parseRelease(payload);
   if (release === undefined) {
     // Reached GitHub and got something unusable: a draft, an error object, a

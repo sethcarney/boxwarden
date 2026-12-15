@@ -12,6 +12,9 @@ import type {
   GitStatus,
   ProjectId,
   ProjectScan,
+  RepositoryId,
+  TerminalCommandDraft,
+  TerminalCommands,
   TerminalId,
   UpdateStatus,
 } from '../models/index.js';
@@ -129,7 +132,7 @@ export type ContainerActivityMap = Readonly<Record<ContainerId, ContainerActivit
  * is not the same as `{ kind: 'none' }`. Both render as no chip, but only the
  * second one is a statement about the folder.
  */
-export type GitStatusMap = Readonly<Record<ContainerId, GitStatus>>;
+export type GitStatusMap = Readonly<Record<ContainerId | RepositoryId, GitStatus>>;
 
 /** An editor offered in the UI, with whether it was actually found on this machine. */
 export interface EditorOption {
@@ -167,6 +170,10 @@ export type ProjectRootsResult =
   | { readonly ok: true; readonly cancelled: boolean }
   | { readonly ok: false; readonly message: string };
 
+export type CommandsResult =
+  | { readonly ok: true; readonly commands: TerminalCommands }
+  | { readonly ok: false; readonly message: string };
+
 /** Same shape as `EditorOption`, for the terminal emulators found on this machine. */
 export interface TerminalOption {
   readonly id: TerminalId;
@@ -175,6 +182,8 @@ export interface TerminalOption {
 }
 
 export type OpenTerminalFailure =
+  /** A plain repository whose folder belongs to a different operating system from this one. */
+  | 'folder-not-on-this-host'
   /** `docker exec` needs a live container; a stopped one has no process namespace to enter. */
   | 'not-running'
   /** Neither `docker` nor `podman` is on PATH, so there is nothing to exec with. */
@@ -215,10 +224,13 @@ export const IPC = {
   rebuild: 'boxwarden:rebuild',
   addProjectRoot: 'boxwarden:add-project-root',
   removeProjectRoot: 'boxwarden:remove-project-root',
+  setRepositoryScanning: 'boxwarden:set-repository-scanning',
+  openRepositoryTerminal: 'boxwarden:open-repository-terminal',
   listTerminals: 'boxwarden:list-terminals',
   openTerminal: 'boxwarden:open-terminal',
-  getStartupCommands: 'boxwarden:get-startup-commands',
-  setStartupCommand: 'boxwarden:set-startup-command',
+  getCommands: 'boxwarden:get-commands',
+  setGlobalCommands: 'boxwarden:set-global-commands',
+  setContainerCommands: 'boxwarden:set-container-commands',
   containerActivity: 'boxwarden:container-activity',
   gitStatus: 'boxwarden:git-status',
   listBranches: 'boxwarden:list-branches',
@@ -226,6 +238,7 @@ export const IPC = {
   updateStatus: 'boxwarden:update-status',
   dismissUpdate: 'boxwarden:dismiss-update',
   setUpdateChecks: 'boxwarden:set-update-checks',
+  setUpdatePrereleases: 'boxwarden:set-update-prereleases',
   downloadUpdate: 'boxwarden:download-update',
   installUpdate: 'boxwarden:install-update',
 } as const;
@@ -323,8 +336,13 @@ export interface BoxwardenApi {
    * Takes a `ProjectId` and not a path, for the same reason `openInEditor`
    * takes a container id: the main process looks up its own copy from the last
    * scan rather than spawning an editor at a path the renderer supplied.
+   *
+   * It also opens a plain git repository, by its `RepositoryId`. One verb for
+   * both because it is one action, a folder from the last scan opened locally,
+   * and the two id spaces cannot collide: a project's id is a path to a file,
+   * a repository's is a path to a folder.
    */
-  openProject(id: ProjectId, editorId: EditorId): Promise<OpenInEditorResult>;
+  openProject(id: ProjectId | RepositoryId, editorId: EditorId): Promise<OpenInEditorResult>;
   /**
    * `devcontainer up` for a project that has never been built. The id is the
    * config path from the main process's own last scan — the same id rule as
@@ -348,6 +366,34 @@ export interface BoxwardenApi {
   removeProjectRoot(root: string): Promise<ProjectRootsResult>;
 
   /**
+   * ---- Plain git repositories ----
+   *
+   * Turn on, or off, listing git checkouts that have no dev container. Off by
+   * default. A verb of its own because it writes a preference that outlives
+   * the call and that the MAIN process reads to decide what the walk collects,
+   * the bar `selectEngine` cleared. The renderer rescans afterwards; the scan
+   * carries the setting back as `repositoriesEnabled`.
+   */
+  setRepositoryScanning(enabled: boolean): Promise<ActionResult>;
+
+  /**
+   * Open a terminal in a plain repository's folder, ON THIS MACHINE, optionally
+   * running one of the user's global commands in it first.
+   *
+   * Its own verb because it spawns a process no other verb can: `openTerminal`
+   * is a `docker exec` into a container, and there is no container here. The
+   * rules are the same ones, and they matter more: what runs is on the host.
+   * The folder is the main process's own copy from its last scan, and the
+   * command is named by ID and looked up in the main process's stored global
+   * list, so the renderer supplies neither a path nor a line of shell.
+   */
+  openRepositoryTerminal(
+    id: RepositoryId,
+    terminalId: TerminalId,
+    commandId?: string,
+  ): Promise<OpenTerminalResult>;
+
+  /**
    * ---- Terminals ----
    *
    * Read once, like `listEditors`: the set of terminal emulators on a machine
@@ -356,27 +402,53 @@ export interface BoxwardenApi {
   listTerminals(): Promise<readonly TerminalOption[]>;
 
   /**
-   * Open a shell in a running container.
+   * Open a shell in a running container, optionally running one of the user's
+   * commands in it first.
    *
-   * The startup command is deliberately NOT a parameter. The renderer sends an
-   * id; the main process looks up its own copy of the container and its own
-   * copy of the command, exactly as `openInEditor` refuses to accept a host
-   * path and `openProject` refuses to accept a folder. What gets spawned is
-   * then a function of what the main process already trusted, not of what the
+   * The command text is deliberately NOT a parameter. The renderer sends ids;
+   * the main process looks up its own copy of the container and its own copy
+   * of the command, exactly as `openInEditor` refuses to accept a host path
+   * and `openProject` refuses to accept a folder. What gets spawned is then a
+   * function of what the main process already trusted, not of what the
    * message contained.
    */
-  openTerminal(id: ContainerId, terminalId: TerminalId): Promise<OpenTerminalResult>;
-
-  /** Keyed by `containerSettingsKey`, so the renderer can look one up per card. */
-  getStartupCommands(): Promise<Readonly<Record<string, string>>>;
+  openTerminal(
+    id: ContainerId,
+    terminalId: TerminalId,
+    /**
+     * Run one of the user's commands before handing over the shell. An ID and
+     * not the command: the main process looks it up in its own stored lists,
+     * this container's and then the global one, and refuses an id that is in
+     * neither.
+     */
+    commandId?: string,
+  ): Promise<OpenTerminalResult>;
 
   /**
-   * Set or clear one container's startup command. An empty command clears it.
-   *
-   * The container is named by id and the KEY is derived in the main process, so
-   * a renderer cannot file a startup command against a folder it invented.
+   * The commands a card can launch a terminal into: the global list, and each
+   * container's own keyed by `containerSettingsKey`. Read once: the main
+   * process holds the authoritative copy and the two setters below answer
+   * with the new state.
    */
-  setStartupCommand(id: ContainerId, command: string): Promise<ActionResult>;
+  getCommands(): Promise<TerminalCommands>;
+
+  /**
+   * Replace the global list. Its own verb because it writes a preference that
+   * outlives the call. The answer carries the
+   * lists as STORED (ids assigned, labels defaulted, capped), so the renderer
+   * shows what will actually run.
+   */
+  setGlobalCommands(commands: readonly TerminalCommandDraft[]): Promise<CommandsResult>;
+
+  /**
+   * Replace one container's list. The container is named by id and the KEY is
+   * derived in the main process, so a renderer cannot file commands against a
+   * folder it invented.
+   */
+  setContainerCommands(
+    id: ContainerId,
+    commands: readonly TerminalCommandDraft[],
+  ): Promise<CommandsResult>;
 
   /**
    * ---- What is running inside ----
@@ -421,8 +493,11 @@ export interface BoxwardenApi {
    * only the paths its own last scan produced. A path arriving over the bridge
    * would be a renderer choosing which of the user's directories this process
    * opens.
+   *
+   * A plain repository's id is accepted too, on the same terms: it is resolved
+   * against the last project scan, and its folder is that scan's own.
    */
-  gitStatus(ids: readonly ContainerId[]): Promise<GitStatusMap>;
+  gitStatus(ids: readonly (ContainerId | RepositoryId)[]): Promise<GitStatusMap>;
 
   /**
    * The local branches of one container's workspace, and whether its tree is
@@ -510,6 +585,13 @@ export interface BoxwardenApi {
 
   /** Turn the daily check off, or back on — persisted, and checked immediately when on. */
   setUpdateChecks(enabled: boolean): Promise<UpdateStatus>;
+
+  /**
+   * Opt in to prerelease versions, or back out. Off by default, persisted,
+   * and checked again immediately. A boolean and nothing else: the renderer
+   * cannot name a version or a channel, only say whether prereleases count.
+   */
+  setUpdatePrereleases(enabled: boolean): Promise<UpdateStatus>;
 
   /**
    * Fetch the update on offer, on an install kind that can replace itself.

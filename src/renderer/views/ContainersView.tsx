@@ -55,7 +55,8 @@ export function ContainersView({ vm }: Props) {
         editorAvailable={editors.editorAvailable}
         terminalName={terminals.terminalName}
         terminalAvailable={terminals.terminalAvailable}
-        startupCommandFor={terminals.startupCommandFor}
+        globalCommands={terminals.globalCommands}
+        containerCommandsFor={terminals.containerCommandsFor}
         now={now}
         isBusy={discovery.isBusy}
         busyVerb={discovery.busyVerb}
@@ -75,7 +76,8 @@ export function ContainersView({ vm }: Props) {
         onCloseWindow={discovery.closeWindow}
         onOpen={discovery.open}
         onOpenTerminal={discovery.openTerminal}
-        onStartupCommandChange={terminals.setStartupCommand}
+        onRunCommand={discovery.runCommand}
+        onChangeCommands={terminals.setContainerCommands}
         onStartAll={discovery.startAll}
         onStopAll={discovery.stopAll}
       />

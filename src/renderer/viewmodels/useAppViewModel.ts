@@ -90,9 +90,15 @@ export function useAppViewModel(): AppViewModel {
   // chosen editor.
   const terminals = useTerminals(api, notices);
   const discovery = useDiscovery(api, notices, editors.editorId, terminals.terminalId);
-  const projects = useProjects(api, notices, editors.editorId, discovery.containers);
+  const projects = useProjects(
+    api,
+    notices,
+    editors.editorId,
+    discovery.containers,
+    terminals.terminalId,
+  );
   const activity = useContainerActivity(api, notices, discovery.containers);
-  const git = useGitStatus(api, notices, discovery.containers);
+  const git = useGitStatus(api, notices, discovery.containers, undefined, projects.repositories);
   // After the poll it refreshes. `git.refresh` is stable, so passing it here
   // does not restart anything — and it is the whole join between the two: a
   // switch that landed re-reads the chip immediately rather than leaving it

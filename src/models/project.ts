@@ -1,5 +1,6 @@
 import type { DevContainer } from './devcontainer.js';
 import type { HostPath, MaybeHostPath } from './paths.js';
+import type { GitRepository } from './repository.js';
 
 /**
  * Dev container projects that exist on disk but have never been built.
@@ -84,6 +85,17 @@ export interface ProjectScan {
   readonly scannedAt: Date;
   readonly roots: readonly ScannedRoot[];
   readonly projects: readonly DevContainerProject[];
+  /**
+   * Git checkouts with no dev container. Always empty unless the user has
+   * turned plain repositories on, see src/models/repository.ts.
+   */
+  readonly repositories: readonly GitRepository[];
+  /**
+   * Whether the walk was collecting them. Carried on the scan because the scan
+   * is what the answer is true OF: an empty list from a walk that never looked
+   * and one from a walk that found none need different sentences.
+   */
+  readonly repositoriesEnabled: boolean;
   /**
    * True when the walk hit its time or result budget and stopped early.
    *

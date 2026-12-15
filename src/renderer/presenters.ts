@@ -19,6 +19,7 @@ import type {
   BranchListing,
   ClaudeSession,
   ClaudeStatus,
+  CommandIconId,
   DevContainer,
   DockerEnvironment,
   EditorAttachment,
@@ -29,12 +30,16 @@ import type {
   SessionActivity,
   PortBinding,
   SshAgentState,
+  TerminalCommand,
+  TerminalCommandDraft,
   UpdateInstall,
   UpdateInstructions,
   UpdateStatus,
 } from '../models/index.js';
 import {
   AGENT_IDS,
+  COMMAND_ICONS,
+  COMMAND_PRESETS,
   agentName,
   attachedEditorsIn,
   branchSwitchBlockedReason,
@@ -215,6 +220,143 @@ export function terminalBlockedReason(
   return terminalName === undefined
     ? 'No terminal emulator boxwarden recognises was found on this machine.'
     : `${terminalName} was not found on this machine.`;
+}
+
+/**
+ * Why a terminal cannot be opened in a plain repository, or undefined.
+ *
+ * One precondition where a container has two: there is nothing to be running,
+ * only an emulator to be found.
+ */
+export function repositoryTerminalBlockedReason(
+  terminalAvailable: boolean,
+  terminalName: string | undefined,
+): string | undefined {
+  if (terminalAvailable) return undefined;
+  return terminalName === undefined
+    ? 'No terminal emulator boxwarden recognises was found on this machine.'
+    : `${terminalName} was not found on this machine.`;
+}
+
+/**
+ * The command buttons for a plain repository: the global commands, and only
+ * those. The tooltip says where it runs, because that is the difference from
+ * the same button on a card: on this machine, not in a container.
+ */
+export function repositoryCommandButtons(
+  global: readonly TerminalCommand[],
+  terminalBlocked: string | undefined,
+): readonly CommandButton[] {
+  return global.map((command) => ({
+    id: command.id,
+    label: command.label,
+    icon: command.icon,
+    global: true,
+    title:
+      terminalBlocked ??
+      `Open a terminal in this folder and run: ${command.command}\nRuns on this machine, not in a container.`,
+  }));
+}
+
+/** The sentence above the repository list. */
+export function summariseRepositories(count: number, scanning: boolean): string {
+  if (count === 0) {
+    return scanning
+      ? 'Looking for git repositories on this machine…'
+      : 'No git repositories without a dev container were found in the folders below.';
+  }
+  return `${String(count)} git ${count === 1 ? 'repository' : 'repositories'} on this machine ${count === 1 ? 'has' : 'have'} no dev container. They open and run on this machine, not in a container.`;
+}
+
+/** One command button on a card, ready to draw. */
+export interface CommandButton {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: CommandIconId;
+  /** True for a command that is on every container, which the card marks. */
+  readonly global: boolean;
+  readonly title: string;
+}
+
+/**
+ * The command buttons for one card: the global commands, then its own.
+ *
+ * Global first, so the commands a developer has everywhere sit in the same
+ * place on every card and the ones particular to a container follow them.
+ *
+ * The tooltip is the whole command, because a button that runs something has
+ * to be able to say exactly what; when a terminal cannot be opened it is the
+ * reason instead, the same one the Terminal button gives.
+ */
+export function commandButtons(
+  global: readonly TerminalCommand[],
+  own: readonly TerminalCommand[],
+  terminalBlocked: string | undefined,
+): readonly CommandButton[] {
+  const present = (command: TerminalCommand, isGlobal: boolean): CommandButton => ({
+    id: command.id,
+    label: command.label,
+    icon: command.icon,
+    global: isGlobal,
+    title:
+      terminalBlocked ??
+      `Open a terminal and run: ${command.command}${isGlobal ? '\nGlobal command, on every container.' : ''}`,
+  });
+  return [
+    ...global.map((command) => present(command, true)),
+    ...own.map((command) => present(command, false)),
+  ];
+}
+
+/** The presets a list does not already hold, matched on the command they run. */
+export function unusedPresets(
+  commands: readonly TerminalCommand[],
+): readonly TerminalCommandDraft[] {
+  return COMMAND_PRESETS.filter(
+    (preset) => !commands.some((command) => command.command === preset.command),
+  );
+}
+
+const COMMAND_ICON_NAMES: Readonly<Record<CommandIconId, string>> = {
+  terminal: 'Terminal',
+  claude: 'Claude',
+  copilot: 'GitHub Copilot',
+  gemini: 'Gemini',
+  play: 'Play',
+  rocket: 'Rocket',
+  beaker: 'Beaker',
+  bug: 'Bug',
+  database: 'Database',
+  server: 'Server',
+  globe: 'Globe',
+  package: 'Package',
+  tools: 'Tools',
+  flame: 'Flame',
+  book: 'Book',
+  gear: 'Gear',
+};
+
+/** Every icon a command can carry, with the name a screen reader and a tooltip give it. */
+export function commandIconChoices(): readonly {
+  readonly icon: CommandIconId;
+  readonly name: string;
+}[] {
+  return COMMAND_ICONS.map((icon) => ({ icon, name: COMMAND_ICON_NAMES[icon] }));
+}
+
+/** The sentences that differ between the global editor and a container's. */
+export function commandEditorCopy(
+  scope: 'global' | 'container',
+  editing: boolean,
+): { readonly empty: string; readonly formLabel: string; readonly submit: string } {
+  return {
+    empty:
+      scope === 'global'
+        ? 'No global commands yet. One added here gets a button on every running container.'
+        : 'No commands for this container yet. One added here gets a button on this card only.',
+    formLabel: editing ? 'Edit command' : 'Add a command',
+    submit: editing ? 'Save' : 'Add command',
+  };
 }
 
 /**

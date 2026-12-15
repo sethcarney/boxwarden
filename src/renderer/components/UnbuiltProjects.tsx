@@ -122,6 +122,7 @@ export function UnbuiltProjects({ projects, editorName, editorAvailable, buildGa
                   editorAvailable={editorAvailable}
                   buildGate={buildGate}
                   buildingId={projects.buildingId}
+                  showKind={projects.repositoriesEnabled}
                   onOpen={projects.openProject}
                   onBuild={projects.build}
                 />
@@ -153,6 +154,7 @@ function ProjectRow({
   editorAvailable,
   buildGate,
   buildingId,
+  showKind,
   onOpen,
   onBuild,
 }: {
@@ -161,6 +163,11 @@ function ProjectRow({
   readonly editorAvailable: boolean;
   readonly buildGate: BuildGate;
   readonly buildingId: ProjectId | undefined;
+  /**
+   * Say what kind of thing this row is. Only once plain repositories are
+   * listed too: with one kind of row in the app, a tag on every one is noise.
+   */
+  readonly showKind: boolean;
   readonly onOpen: (project: DevContainerProject) => void;
   readonly onBuild: (project: DevContainerProject) => void;
 }) {
@@ -184,6 +191,11 @@ function ProjectRow({
     <li className="project">
       <div className="project-title">
         <h3>{project.name}</h3>
+        {showKind && (
+          <span className="tag tag-devcontainer" title="This folder has a devcontainer.json.">
+            Dev container
+          </span>
+        )}
         {project.variant !== undefined && <span className="tag">{project.variant}</span>}
       </div>
 
